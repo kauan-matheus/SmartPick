@@ -1,0 +1,90 @@
+# homolog -> servidor homolog | main -> prod
+# Dispara em todo push/merge nessas branches. Deploy = push no Docker Hub + SSH (docker compose pull/up) via Tailscale.
+name: CI/CD
+
+on:
+  push:
+    branches: [homolog, main]
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PathFinder (dotnet test)
+        run: docker build --target test -f backend/PathFinderService/Dockerfile backend
+      - name: Frontend (lint)
+        run: docker build --target lint frontend
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    # Environments do GitHub: homolog e prod (cada um com seus secrets)
+    environment: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
+    env:
+      DEPLOY_DIR: /opt/smartpick
+      DEPLOY_USER: ansible
+      HOST: ${{ secrets.DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Montar .env e TAG
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          ENV_NAME: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          {
+            printf '%s\n' "$ENV_FILE"
+            echo "IMAGE_PREFIX=$DH_USER/smartpick"
+            echo "TAG=${ENV_NAME}-${GITHUB_SHA::7}"
+          } > .env
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build e push das imagens
+        run: |
+          docker compose build
+          docker compose push pathfinder migrator api frontend
+
+      - name: Entrar na tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Configurar SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf 'Host *\n  StrictHostKeyChecking accept-new\n  IdentityFile ~/.ssh/id_ed25519\n' > ~/.ssh/config
+
+      - name: Deploy
+        env:
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          scp docker-compose.yml .env $DEPLOY_USER@$HOST:$DEPLOY_DIR/
+          echo "$DH_TOKEN" | ssh $DEPLOY_USER@$HOST "docker login -u '$DH_USER' --password-stdin"
+          ssh $DEPLOY_USER@$HOST "cd $DEPLOY_DIR && docker compose pull && docker compose up -d --no-build --remove-orphans"
+
+      - name: Verificar saúde
+        run: |
+          for i in $(seq 1 30); do
+            N=$(ssh $DEPLOY_USER@$HOST "cd $DEPLOY_DIR && docker compose ps --format '{{.Health}}' | grep -cx healthy" || true)
+            [ "${N:-0}" -ge 4 ] && exit 0
+            sleep 5
+          done
+          ssh $DEPLOY_USER@$HOST "cd $DEPLOY_DIR && docker compose ps -a && docker compose logs --tail 30"
+          exit 1

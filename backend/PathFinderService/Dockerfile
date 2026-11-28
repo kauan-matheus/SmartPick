@@ -1,19 +1,22 @@
+# Contexto de build: ./backend (precisa enxergar Shared.Communication)
 FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
 WORKDIR /src
 
-COPY PathFinderService.Grpc/*.csproj PathFinderService.Grpc/
-COPY PathFinderService.Domain/*.csproj PathFinderService.Domain/
-COPY PathFinderService.Communication/*.csproj PathFinderService.Communication/
-COPY PathFinderService.Domain.Tests/*.csproj PathFinderService.Domain.Tests/
-RUN dotnet restore PathFinderService.Grpc && dotnet restore PathFinderService.Domain.Tests
+COPY Shared.Communication Shared.Communication
+COPY PathFinderService/PathFinderService.Grpc/*.csproj PathFinderService/PathFinderService.Grpc/
+COPY PathFinderService/PathFinderService.Domain/*.csproj PathFinderService/PathFinderService.Domain/
+COPY PathFinderService/PathFinderService.Communication/*.csproj PathFinderService/PathFinderService.Communication/
+COPY PathFinderService/PathFinderService.Domain.Tests/*.csproj PathFinderService/PathFinderService.Domain.Tests/
+RUN dotnet restore PathFinderService/PathFinderService.Grpc \
+ && dotnet restore PathFinderService/PathFinderService.Domain.Tests
 
-COPY . .
+COPY PathFinderService PathFinderService
 
 FROM build AS test
-RUN dotnet test PathFinderService.Domain.Tests --no-restore
+RUN dotnet test PathFinderService/PathFinderService.Domain.Tests --no-restore
 
 FROM build AS publish
-RUN dotnet publish PathFinderService.Grpc -c Release -o /app --no-restore
+RUN dotnet publish PathFinderService/PathFinderService.Grpc -c Release -o /app --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:9.0-alpine
 WORKDIR /app
