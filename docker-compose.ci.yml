@@ -1,0 +1,19 @@
+# Override usado só no GitHub Actions: cache de camadas do build no cache do GitHub (privado).
+# Uso: COMPOSE_FILE=docker-compose.yml:docker-compose.ci.yml docker compose build
+services:
+  pathfinder:
+    build:
+      cache_from: ["type=gha,scope=pathfinder"]
+      cache_to: ["type=gha,scope=pathfinder,mode=max"]
+  migrator:
+    build:
+      cache_from: ["type=gha,scope=api"]
+      cache_to: ["type=gha,scope=api,mode=max"]
+  api:
+    build:
+      cache_from: ["type=gha,scope=api"]
+      cache_to: ["type=gha,scope=api,mode=max"]
+  frontend:
+    build:
+      cache_from: ["type=gha,scope=frontend"]
+      cache_to: ["type=gha,scope=frontend,mode=max"]
