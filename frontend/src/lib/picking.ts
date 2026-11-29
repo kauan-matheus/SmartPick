@@ -17,7 +17,7 @@ interface ApiTaskInPath {
   id: string;
   description: string;
   quantity: number;
-  position: { x: number; y: number };
+  position: string | { x: number; y: number };
   productId: string;
 }
 
@@ -40,12 +40,20 @@ function toStops(
 
   return tasks.map((task) => {
     const item = itemsByTaskId.get(task.id.toLowerCase());
-    const { x, y } = task.position;
+    const position =
+      typeof task.position === "string"
+        ? {
+            address: task.position.trim() || "Endereço não informado",
+            location: "",
+          }
+        : {
+            address: `(${task.position.x}, ${task.position.y})`,
+            location: `Coordenadas do endereço · X ${task.position.x} · Y ${task.position.y}`,
+          };
 
     return {
       id: task.id,
-      address: `(${x}, ${y})`,
-      location: `Coordenadas do endereço · X ${x} · Y ${y}`,
+      ...position,
       name: item?.name || task.description || "Produto",
       detail: item?.detail ?? "",
       quantity: task.quantity,

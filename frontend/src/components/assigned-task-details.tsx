@@ -161,6 +161,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
               {(() => {
                 const items = selectedTaskType === "light" ? order.lightItems : order.heavyItems;
                 const unitCount = selectedTaskType === "light" ? order.lightTasks : order.heavyTasks;
+                const completedCount = items.filter((item) => item.completed).length;
 
                 return (
                   <>
@@ -170,6 +171,11 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
                       </h3>
                       <span className="shrink-0 text-xs text-neutral-500">
                         {items.length} {items.length === 1 ? "item" : "itens"} · {unitCount} un.
+                        {completedCount > 0 && (
+                          <span className="mt-1 block text-right font-medium text-emerald-700">
+                            {completedCount} de {items.length} concluídas
+                          </span>
+                        )}
                       </span>
                     </div>
                     {items.length === 0 ? (
@@ -188,7 +194,18 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
                                 </span>
                               )}
                             </span>
-                            <span className="shrink-0 font-semibold">{item.quantity} un.</span>
+                            <span className="flex shrink-0 flex-col items-end gap-1">
+                              <span className="font-semibold">{item.quantity} un.</span>
+                              {item.completed && (
+                                <Badge
+                                  variant="secondary"
+                                  className="gap-1 bg-emerald-50 text-emerald-700"
+                                >
+                                  <Check className="size-3" />
+                                  Concluída
+                                </Badge>
+                              )}
+                            </span>
                           </li>
                         ))}
                       </ul>

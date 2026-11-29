@@ -24,7 +24,6 @@ import {
 import type { PickingPlan, PickingStop, TaskType } from "@/lib/picking";
 import type { Order } from "@/lib/orders";
 import { getErrorMessage } from "@/lib/auth";
-import { finishTasks } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 
 interface CollectionReviewProps {
@@ -172,10 +171,6 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
     setSubmitError("");
 
     try {
-      const taskIds = [...stopsByType.light, ...stopsByType.heavy].map(
-        (stop) => stop.id,
-      );
-      await finishTasks(taskIds);
       sessionStorage.removeItem(storageKey);
       sessionStorage.removeItem(otherStorageKey);
       router.push("/tarefas-designadas");
