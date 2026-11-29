@@ -395,14 +395,14 @@ export function ManagerDashboard() {
 
   return (
     <div className="min-h-dvh bg-[#faf8f5] md:flex">
-      <Sidebar />
+      <Sidebar variant="manager" />
       <main className="min-h-dvh min-w-0 flex-1 bg-[#faf8f5] text-[#1c1917]">
       <header className="sticky top-0 z-20 border-b border-[#e8e2d9] bg-[#faf8f5]">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 md:px-8">
           <button
             type="button"
             onClick={handleLogout}
-            className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-neutral-700 transition-colors hover:bg-orange-soft hover:text-orange focus-visible:outline-2 focus-visible:outline-orange"
+            className="ml-auto flex min-h-10 items-center gap-2 rounded-xl px-3 py-1.5 text-sm text-neutral-700 transition hover:bg-orange-soft hover:text-orange focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange"
           >
             <LogOut className="size-4" aria-hidden="true" />
             Sair
@@ -598,7 +598,7 @@ export function ManagerDashboard() {
         </Card>
       </div>
       </main>
-      <BottomNav />
+      <BottomNav variant="manager" />
     </div>
   );
 }

@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Warehouse } from "lucide-react";
-import { navItems } from "@/components/nav-items";
+import { managerNavItems, navItems } from "@/components/nav-items";
+import { useNavVariant, type NavigationVariant } from "@/components/use-nav-variant";
 import { cn } from "@/lib/utils";
 
-export function Sidebar() {
+export function Sidebar({ variant }: { variant?: NavigationVariant }) {
   const pathname = usePathname();
+  const activeVariant = useNavVariant(variant);
+  const items = activeVariant === "manager" ? managerNavItems : navItems;
 
   return (
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 self-start border-r border-[#e8e2d9] bg-[#faf8f5] md:flex md:flex-col">
@@ -19,7 +22,7 @@ export function Sidebar() {
       </div>
 
       <nav className="flex flex-col gap-1 p-3">
-        {navItems.map(({ label, icon: Icon, href }) => {
+        {items.map(({ label, icon: Icon, href }) => {
           const className = cn(
             "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
             href === pathname
