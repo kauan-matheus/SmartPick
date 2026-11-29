@@ -71,8 +71,8 @@ namespace WarehouseManagementService.Application.Services.Path
                 var lightPickups = new List<PickupClass>();
                 var heavyPickups = new List<PickupClass>();
 
-                CallReply reply1 = null;
-                CallReply reply2 = null;
+                CallReply? reply1 = null;
+                CallReply? reply2 = null;
 
                 foreach (var task in tasks)
                 {
