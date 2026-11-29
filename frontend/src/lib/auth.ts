@@ -31,20 +31,27 @@ export async function login(
   username: string,
   password: string,
 ): Promise<AuthResponse> {
+  let data: LoginApiResponse;
   try {
-    const { data } = await api.post<LoginApiResponse>("/login", {
+    const response = await api.post<LoginApiResponse>("/login", {
       email: username,
       password,
     });
-
-    return {
-      ...data,
-      usuario: {
-        ...data.usuario,
-        type: enumName(userTypeNames, data.usuario.type), // 0 -> "MANAGER", 1 -> "EMPLOYEE"
-      },
-    };
+    data = response.data;
   } catch (error) {
     throw new Error(getErrorMessage(error, "E-mail ou senha incorretos."));
   }
+
+  const userType = enumName(userTypeNames, data.usuario.type);
+  if (userType !== "MANAGER" && userType !== "EMPLOYEE") {
+    throw new Error("Tipo de usuário inválido.");
+  }
+
+  return {
+    ...data,
+    usuario: {
+      ...data.usuario,
+      type: userType, // 0 -> "MANAGER", 1 -> "EMPLOYEE"
+    },
+  };
 }

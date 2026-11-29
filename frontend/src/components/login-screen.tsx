@@ -19,11 +19,6 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { login } from "@/lib/auth";
 import { authStorageKey, getStoredAuth } from "@/lib/auth-session";
-//Esse import é atribuido para o acesso do gestor
-import {
-  managerDemoCredentials,
-  managerSessionStorageKey,
-} from "@/lib/manager-session";
 
 export function LoginScreen() {
   const router = useRouter();
@@ -34,11 +29,13 @@ export function LoginScreen() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (sessionStorage.getItem(managerSessionStorageKey) === "active") {
-      router.replace("/gestor/dashboard");
-    } else if (getStoredAuth()) {
-      router.replace("/tarefas-designadas");
-    }
+    const auth = getStoredAuth();
+    if (!auth) return;
+    router.replace(
+      auth.usuario.type === "MANAGER"
+        ? "/gestor/dashboard"
+        : "/tarefas-designadas"
+    );
   }, [router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -47,23 +44,15 @@ export function LoginScreen() {
     setLoginStatus("loading");
 
     try {
-      //Aqui esta sendo feita a validação estatica
-      if (
-        email.trim().toLowerCase() === managerDemoCredentials.email &&
-        password === managerDemoCredentials.password
-      ) {
-        sessionStorage.setItem(managerSessionStorageKey, "active");
-        setLoginStatus("success");
-        await new Promise((resolve) => setTimeout(resolve, 450));
-        router.replace("/gestor/dashboard");
-        return;
-      }
-
       const auth = await login(email, password);
       sessionStorage.setItem(authStorageKey, JSON.stringify(auth));
       setLoginStatus("success");
       await new Promise((resolve) => setTimeout(resolve, 450));
-      router.replace("/tarefas-designadas");
+      router.replace(
+        auth.usuario.type === "MANAGER"
+          ? "/gestor/dashboard"
+          : "/tarefas-designadas"
+      );
     } catch (caughtError) {
       setLoginStatus("error");
       setError(

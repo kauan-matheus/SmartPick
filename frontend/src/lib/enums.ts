@@ -11,5 +11,9 @@ export function enumName<T extends readonly string[]>(
   names: T,
   value: number | string,
 ): T[number] {
-  return typeof value === "string" ? (value as T[number]) : names[value];
+  if (typeof value === "number") return names[value];
+
+  const normalized = value.trim();
+  if (/^\d+$/.test(normalized)) return names[Number(normalized)];
+  return normalized as T[number];
 }

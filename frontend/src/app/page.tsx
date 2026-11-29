@@ -9,23 +9,25 @@ function subscribeToStorage(callback: () => void) {
   return () => window.removeEventListener("storage", callback);
 }
 
-function hasStoredAuth() {
-  return getStoredAuth() !== null;
+function getLandingPath() {
+  const auth = getStoredAuth();
+  if (!auth) return "/login";
+  return auth.usuario.type === "MANAGER"
+    ? "/gestor/dashboard"
+    : "/tarefas-designadas";
 }
 
 export default function Home() {
   const router = useRouter();
-  const isAuthenticated = useSyncExternalStore(
+  const landingPath = useSyncExternalStore(
     subscribeToStorage,
-    hasStoredAuth,
-    () => false,
+    getLandingPath,
+    () => "/login",
   );
 
   useEffect(() => {
-    router.replace(
-      isAuthenticated ? "/tarefas-designadas" : "/login",
-    );
-  }, [isAuthenticated, router]);
+    router.replace(landingPath);
+  }, [landingPath, router]);
 
   return (
     <main

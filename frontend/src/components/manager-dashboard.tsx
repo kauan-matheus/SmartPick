@@ -15,6 +15,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { BottomNav } from "@/components/bottom-nav";
 import { Sidebar } from "@/components/sidebar";
+import { clearSession, getStoredAuth } from "@/lib/auth-session";
 import { managerSessionStorageKey } from "@/lib/manager-session";
 
 const metrics = [
@@ -362,8 +363,13 @@ export function ManagerDashboard() {
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
-      if (sessionStorage.getItem(managerSessionStorageKey) !== "active") {
-        router.replace("/login");
+      const auth = getStoredAuth();
+      if (auth?.usuario.type !== "MANAGER") {
+        router.replace(
+          auth?.usuario.type === "EMPLOYEE"
+            ? "/tarefas-designadas"
+            : "/login"
+        );
         return;
       }
 
@@ -374,6 +380,7 @@ export function ManagerDashboard() {
   }, [router]);
 
   function handleLogout() {
+    clearSession();
     sessionStorage.removeItem(managerSessionStorageKey);
     router.replace("/login");
   }

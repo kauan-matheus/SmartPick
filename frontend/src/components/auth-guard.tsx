@@ -13,25 +13,37 @@ function subscribeToStorage(callback: () => void) {
   return () => window.removeEventListener("storage", callback);
 }
 
-function hasStoredAuth() {
-  return getStoredAuth() !== null;
+function hasPageAuth(allowManager: boolean) {
+  const type = getStoredAuth()?.usuario.type;
+  return type === "EMPLOYEE" || (allowManager && type === "MANAGER");
 }
 
-export function AuthGuard({ children }: { children: ReactNode }) {
+export function AuthGuard({
+  children,
+  allowManager = false,
+}: {
+  children: ReactNode;
+  allowManager?: boolean;
+}) {
   const router = useRouter();
-  const isAuthenticated = useSyncExternalStore(
+  const isAuthorized = useSyncExternalStore(
     subscribeToStorage,
-    hasStoredAuth,
+    () => hasPageAuth(allowManager),
     () => false,
   );
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (isAuthorized) return;
+
+    const auth = getStoredAuth();
+    if (auth?.usuario.type === "MANAGER") {
+      router.replace("/gestor/dashboard");
+    } else {
       router.replace("/login");
     }
-  }, [isAuthenticated, router]);
+  }, [isAuthorized, router]);
 
-  if (!isAuthenticated) {
+  if (!isAuthorized) {
     return (
       <main
         aria-live="polite"
