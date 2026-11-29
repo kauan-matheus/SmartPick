@@ -34,6 +34,8 @@ namespace PathFinderService.Grpc.Services
                 reply.Path.Add(val);
             }
 
+            reply.BestResult = (int)result;
+
             return Task.FromResult(reply);
         }
 

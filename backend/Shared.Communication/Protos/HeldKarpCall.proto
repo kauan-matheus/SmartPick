@@ -35,4 +35,6 @@ message CallRequest {
 
 message CallReply {
   repeated int32 path = 1;
+  int32 best_result = 2;
+  int32 random_result = 3;
 }
