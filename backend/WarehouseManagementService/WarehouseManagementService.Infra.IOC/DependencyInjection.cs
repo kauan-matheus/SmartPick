@@ -11,6 +11,7 @@ using WarehouseManagementService.Application.Services.Path;
 using WarehouseManagementService.Application.Services.Product;
 using WarehouseManagementService.Application.Services.Request;
 using WarehouseManagementService.Application.Services.TaskHandle;
+using WarehouseManagementService.Application.Services.User;
 using WarehouseManagementService.Domain.Interfaces;
 using WarehouseManagementService.Domain.Validators;
 using WarehouseManagementService.Infra.Data.Data;
@@ -42,6 +43,7 @@ namespace WarehouseManagementService.Infra.IOC.DependencyInjection
             services.AddScoped<IPathService, PathService>();
             services.AddScoped<IRequestService, RequestService>();
             services.AddScoped<ITaskService, TaskService>();
+            services.AddScoped<IUserService, UserService>();
 
             services.AddScoped<TokenService>();
 
