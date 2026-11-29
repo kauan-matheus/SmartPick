@@ -27,7 +27,6 @@ export function LoginScreen() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loginStatus, setLoginStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [error, setError] = useState("");
-  const [helpMessage, setHelpMessage] = useState("");
 
   useEffect(() => {
     if (getStoredAuth()) router.replace("/tarefas-designadas");
@@ -119,22 +118,9 @@ export function LoginScreen() {
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <label htmlFor="password" className="text-sm font-medium text-neutral-800">
-                    Senha
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setHelpMessage(
-                        "A recuperação de senha ainda não está disponível. Procure o líder do seu turno.",
-                      )
-                    }
-                    className="min-h-11 px-1 text-sm font-medium text-orange underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-orange"
-                  >
-                    Esqueci minha senha
-                  </button>
-                </div>
+                <label htmlFor="password" className="block text-sm font-medium text-neutral-800">
+                  Senha
+                </label>
                 <div className="relative">
                   <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 size-[18px] -translate-y-1/2 text-neutral-400" aria-hidden="true" />
                   <Input
@@ -168,11 +154,6 @@ export function LoginScreen() {
               {error && (
                 <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm leading-5 text-red-700">
                   {error}
-                </p>
-              )}
-              {helpMessage && (
-                <p role="status" className="rounded-xl bg-orange-50 px-3.5 py-3 text-sm leading-5 text-neutral-700">
-                  {helpMessage}
                 </p>
               )}
 
