@@ -1,13 +1,18 @@
 import { api } from "@/lib/api";
 import { enumName, orderStatusNames, productAccessNames } from "@/lib/enums";
 
-export type OrderStatus = "alerta" | "aguardando" | "concluido";
+export type OrderStatus =
+  | "alerta"
+  | "aguardando"
+  | "em_progresso"
+  | "concluido";
 
 export interface OrderTaskSummary {
   id: string;
   name: string;
   detail: string;
   quantity: number;
+  completed: boolean;
 }
 
 export interface Order {
@@ -69,6 +74,14 @@ function productAccessName(value: number | string): string {
   return normalized;
 }
 
+function taskIsFinished(value: number | string): boolean {
+  const finishedValue = orderStatusNames.indexOf("FINISHED");
+  if (typeof value === "number") return orderStatusNames[value] === "FINISHED";
+
+  const normalized = value.trim().toUpperCase();
+  return normalized === "FINISHED" || normalized === String(finishedValue);
+}
+
 function toOrder(
   order: ApiOrder,
   productsById: Map<string, ApiProduct>,
@@ -90,6 +103,7 @@ function toOrder(
           ? task.description
           : "",
       quantity: task.quantity,
+      completed: taskIsFinished(task.status),
     };
 
     if (product && productAccessName(product.access) === "HEAVY") {
@@ -104,7 +118,9 @@ function toOrder(
   const pickupAt = new Date(order.dataColeta).getTime();
   let status: OrderStatus = "aguardando";
   if (apiStatus === "FINISHED") status = "concluido";
-  else if (pickupAt - Date.now() <= ALERT_WINDOW_MS) status = "alerta";
+  else if ([...lightItems, ...heavyItems].some((item) => item.completed)) {
+    status = "em_progresso";
+  } else if (pickupAt - Date.now() <= ALERT_WINDOW_MS) status = "alerta";
 
   return {
     id: order.id,

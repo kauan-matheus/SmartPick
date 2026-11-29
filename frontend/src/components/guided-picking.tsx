@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRight,
+  Check,
   History,
   MapPin,
   MessageSquareWarning,
@@ -21,6 +23,8 @@ import {
 } from "@/lib/collection-session";
 import type { PickingStop, TaskType } from "@/lib/picking";
 import type { Order } from "@/lib/orders";
+import { finishTasks } from "@/lib/tasks";
+import { getErrorMessage } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 interface GuidedPickingProps {
@@ -38,10 +42,36 @@ const justifyReasons = [
 export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
   const router = useRouter();
 
-  const [collected, setCollected] = useState<number[]>(stops.map(() => 0));
+  const [collected, setCollected] = useState<number[]>(
+    stops.map((stop) => (stop.completed ? stop.quantity : 0))
+  );
   const [justified, setJustified] = useState<Record<string, string>>({});
   const [showJustify, setShowJustify] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [finishingTask, setFinishingTask] = useState(false);
+  const [pendingFinishTaskId, setPendingFinishTaskId] = useState<string | null>(
+    null
+  );
+  const [finishError, setFinishError] = useState("");
+  const [scanStatus, setScanStatus] = useState<
+    "idle" | "scanning" | "read" | "task-completed"
+  >("idle");
+  const [scanFeedback, setScanFeedback] = useState<{
+    name: string;
+    unit: number;
+    quantity: number;
+  } | null>(null);
+  const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reviewStorageKey = getCollectionReviewStorageKey(order.id, taskType);
+
+  useEffect(
+    () => () => {
+      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     if (stops.length === 0) {
@@ -59,51 +89,121 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
   const totalUnits = stops.reduce((sum, stop) => sum + stop.quantity, 0);
   const collectedUnits = collected.reduce((sum, value) => sum + value, 0);
   const taskCode = `${taskType === "heavy" ? "P" : "L"}07`;
-  const reviewStorageKey = getCollectionReviewStorageKey(order.id, taskType);
 
-  function saveAndOpenReview(
-    nextCollected: number[],
-    nextJustified: Record<string, string>
-  ) {
-    const reviewData: CollectionReviewData = {
-      collected: nextCollected,
-      justified: nextJustified,
-    };
+  function showTaskCompletedFeedback() {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    setScanStatus("task-completed");
+  }
+
+  useEffect(() => {
+    if (
+      stops.length === 0 ||
+      !finished ||
+      finishingTask ||
+      pendingFinishTaskId ||
+      finishError ||
+      scanStatus !== "idle"
+    ) return;
+    const reviewData: CollectionReviewData = { collected, justified };
     sessionStorage.setItem(reviewStorageKey, JSON.stringify(reviewData));
     notifyCollectionReviewUpdated();
     router.push(`/revisar-coleta/${order.id}?tipo=${taskType}`);
-  }
+  }, [
+    collected,
+    finishError,
+    finishingTask,
+    finished,
+    justified,
+    order.id,
+    pendingFinishTaskId,
+    reviewStorageKey,
+    router,
+    scanStatus,
+    stops,
+    taskType,
+  ]);
 
   // TODO(scanner): trocar este incremento pela leitura real do código (câmera/leitor).
-  function handleScan() {
-    if (!current) return;
-    const nextCollected = collected.map((value, index) =>
-      index === currentIndex ? value + 1 : value
-    );
-    setCollected(nextCollected);
-    setShowJustify(false);
-
-    const willBeFinished = stops.every(
-      (stop, index) =>
-        nextCollected[index] >= stop.quantity || stop.id in justified
-    );
-    if (willBeFinished) {
-      saveAndOpenReview(nextCollected, justified);
+  async function completeTask(taskId: string) {
+    setPendingFinishTaskId(taskId);
+    setFinishingTask(true);
+    try {
+      await finishTasks([taskId]);
+      setPendingFinishTaskId(null);
+    } catch (error) {
+      setFinishError(
+        getErrorMessage(error, "Falha ao concluir tarefa. Tente novamente.")
+      );
+    } finally {
+      setFinishingTask(false);
     }
   }
 
+  function handleScan() {
+    if (
+      !current ||
+      finishingTask ||
+      pendingFinishTaskId ||
+      scanStatus !== "idle"
+    ) return;
+
+    const stop = current;
+    const index = currentIndex;
+    const nextUnit = collected[index] + 1;
+    setScanStatus("scanning");
+    setShowJustify(false);
+    setFinishError("");
+
+    scanTimerRef.current = setTimeout(() => {
+      const nextCollected = collected.map((value, itemIndex) =>
+        itemIndex === index ? nextUnit : value
+      );
+      setCollected(nextCollected);
+      setScanFeedback({
+        name: stop.name,
+        unit: nextUnit,
+        quantity: stop.quantity,
+      });
+      setScanStatus("read");
+
+      if (nextUnit >= stop.quantity) {
+        showTaskCompletedFeedback();
+        void completeTask(stop.id);
+      } else {
+        feedbackTimerRef.current = setTimeout(() => {
+          setScanStatus("idle");
+        }, 1000);
+      }
+    }, 650);
+  }
+
   function handleJustify(reason: string) {
-    if (!current) return;
+    if (!current || scanStatus !== "idle") return;
     const nextJustified = { ...justified, [current.id]: reason };
     setJustified(nextJustified);
     setShowJustify(false);
+  }
 
-    const willBeFinished = stops.every(
-      (stop, index) =>
-        collected[index] >= stop.quantity || stop.id in nextJustified
-    );
-    if (willBeFinished) {
-      saveAndOpenReview(collected, nextJustified);
+  function handleAdvance() {
+    if (scanStatus !== "task-completed" || finishError) return;
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    setScanStatus("idle");
+    setScanFeedback(null);
+  }
+
+  async function retryFinishTask() {
+    if (!pendingFinishTaskId || finishingTask) return;
+    setFinishingTask(true);
+    setFinishError("");
+    try {
+      await finishTasks([pendingFinishTaskId]);
+      setPendingFinishTaskId(null);
+    } catch (error) {
+      setFinishError(
+        getErrorMessage(error, "Falha ao concluir tarefa. Tente novamente.")
+      );
+    } finally {
+      setFinishingTask(false);
     }
   }
 
@@ -138,9 +238,11 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
       <section className="mt-4" aria-label="Progresso da coleta">
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold">
-            {finished
-              ? "Abrindo resumo da coleta..."
-              : `Endereço ${currentIndex + 1} de ${stops.length}`}
+            {scanStatus === "task-completed"
+              ? "Tarefa concluída · toque em Avançar"
+              : finished
+                ? "Abrindo resumo da coleta..."
+                : `Endereço ${currentIndex + 1} de ${stops.length}`}
           </span>
           <span className="text-neutral-500">
             {collectedUnits} de {totalUnits} un. coletadas
@@ -153,7 +255,8 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
               <div
                 className={cn(
                   "h-1.5 rounded-full",
-                  isDone(index) || index === currentIndex
+                  isDone(index) ||
+                  (scanStatus !== "task-completed" && index === currentIndex)
                     ? "bg-orange"
                     : "bg-[#e8e2d9]"
                 )}
@@ -161,7 +264,7 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
               <span
                 className={cn(
                   "mt-1 block text-xs",
-                  index === currentIndex
+                  index === currentIndex && scanStatus !== "task-completed"
                     ? "font-semibold text-foreground"
                     : "text-neutral-500"
                 )}
@@ -173,10 +276,48 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
         </ol>
       </section>
 
-      {finished ? (
-        <p role="status" className="mt-6 text-center text-sm text-neutral-500">
-          Abrindo o resumo da coleta...
-        </p>
+      {finishError && (
+        <div
+          role="alert"
+          className="mt-4 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+        >
+          <p>{finishError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={retryFinishTask}
+            disabled={finishingTask}
+            className="h-10 rounded-xl bg-white"
+          >
+            {finishingTask ? "Concluindo tarefa..." : "Tentar novamente"}
+          </Button>
+        </div>
+      )}
+
+      {scanStatus === "task-completed" || finished ? (
+        scanStatus === "task-completed" ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-6 flex items-center justify-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-800"
+          >
+            <Check className="size-6 shrink-0" />
+            <div>
+              <p className="font-semibold">Tarefa concluída</p>
+              <p className="mt-0.5 text-sm">
+                Todos os codigos desta tarefa foram lidos.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p role="status" className="mt-6 text-center text-sm text-neutral-500">
+            {finishError
+              ? "A tarefa precisa ser concluída para abrir o resumo."
+              : finishingTask
+                ? "Registrando tarefa concluída..."
+                : "Abrindo o resumo da coleta..."}
+          </p>
+        )
       ) : (
         current && (
           <div className="mt-4 space-y-4">
@@ -205,10 +346,12 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
             >
               <p className="flex items-center gap-2 text-xs font-medium text-white/80">
                 <MapPin className="size-4" />
-                Vá até o endereço
+                Vá até a prateleira
               </p>
               <p className="mt-3 text-6xl font-bold">{current.address}</p>
-              <p className="mt-3 text-sm text-white/70">{current.location}</p>
+              {current.location && (
+                <p className="mt-3 text-sm text-white/70">{current.location}</p>
+              )}
             </section>
 
             {/* Item */}
@@ -243,11 +386,59 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
             </Card>
 
             {/* Ações secundárias */}
+            {scanStatus !== "idle" && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`flex items-center gap-3 rounded-2xl border p-3 ${
+                  scanStatus === "scanning"
+                    ? "border-orange/30 bg-orange-soft"
+                    : "border-emerald-200 bg-emerald-50"
+                }`}
+              >
+                <div
+                  aria-hidden="true"
+                  className="relative h-12 w-28 shrink-0 overflow-hidden rounded-lg border border-[#e8e2d9] bg-white px-2"
+                >
+                  <div className="flex h-full items-center justify-center gap-[3px]">
+                    {[2, 1, 3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 4, 1, 2].map(
+                      (width, index) => (
+                        <span
+                          key={index}
+                          className="h-7 bg-neutral-900"
+                          style={{ width }}
+                        />
+                      )
+                    )}
+                  </div>
+                  {scanStatus === "scanning" && (
+                    <span className="barcode-scan-beam absolute inset-x-1 top-0 h-0.5 rounded-full bg-orange shadow-[0_0_8px_2px_#e8790c]" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">
+                    {scanStatus === "scanning"
+                      ? "Lendo código de barras..."
+                      : "Código reconhecido"}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-neutral-600">
+                    {scanStatus === "scanning"
+                      ? "Aproxime o código do leitor."
+                      : `${scanFeedback?.name} · unidade ${scanFeedback?.unit} de ${scanFeedback?.quantity}`}
+                  </p>
+                </div>
+                {scanStatus !== "scanning" && (
+                  <Check className="size-5 shrink-0 text-emerald-700" />
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <Button
                 type="button"
                 variant="outline"
                 aria-expanded={showJustify}
+                disabled={scanStatus !== "idle"}
                 onClick={() => {
                   setShowJustify((value) => !value);
                   setShowHistory(false);
@@ -261,6 +452,7 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
                 type="button"
                 variant="outline"
                 aria-expanded={showHistory}
+                disabled={scanStatus !== "idle"}
                 onClick={() => {
                   setShowHistory((value) => !value);
                   setShowJustify(false);
@@ -326,7 +518,17 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
 
       {/* Rodapé fixo */}
       <div className="sticky bottom-0 -mx-4 mt-auto border-t border-[#e8e2d9] bg-[#faf8f5]/95 px-4 pb-4 pt-3 backdrop-blur md:-mx-8 md:px-8">
-        {!finished && (
+        {scanStatus === "task-completed" ? (
+          <Button
+            type="button"
+            onClick={handleAdvance}
+            disabled={Boolean(finishError)}
+            className="h-12 w-full rounded-xl bg-orange text-base font-semibold text-white hover:bg-orange/90"
+          >
+            <ArrowRight className="size-5" />
+            {"Avan\u00e7ar"}
+          </Button>
+        ) : !finished && (
           <>
             <p className="mb-2 text-center text-xs text-neutral-500">
               Confira o endereço antes de ler o código.
@@ -334,10 +536,21 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
             <Button
               type="button"
               onClick={handleScan}
+              disabled={
+                finishingTask ||
+                Boolean(pendingFinishTaskId) ||
+                scanStatus !== "idle"
+              }
               className="h-12 w-full rounded-xl bg-orange text-base font-semibold text-white hover:bg-orange/90"
             >
               <ScanLine className="size-5" />
-              Ler código
+              {finishingTask
+                ? "Concluindo tarefa..."
+                : scanStatus === "scanning"
+                  ? "Lendo código..."
+                  : scanStatus === "read"
+                    ? "Código lido"
+                    : "Ler código"}
             </Button>
           </>
         )}

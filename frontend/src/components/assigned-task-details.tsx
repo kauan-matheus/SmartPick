@@ -28,7 +28,14 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
   const router = useRouter();
   const [selectedTaskType, setSelectedTaskType] = useState<TaskType | null>(null);
   const completed = order.status === "concluido";
-  const statusLabel = completed ? "Concluída" : "Não iniciada";
+  const showAllTasks = completed;
+  const lightHasPendingTasks = order.lightItems.some((item) => !item.completed);
+  const heavyHasPendingTasks = order.heavyItems.some((item) => !item.completed);
+  const statusLabel = completed
+    ? "Concluída"
+    : order.status === "em_progresso"
+      ? "Em progresso"
+      : "Não iniciada";
 
   return (
     <main className="w-full flex-1 px-3 pb-8 pt-4 sm:px-4 sm:pb-10 sm:pt-5 md:px-8 md:pt-8">
@@ -72,7 +79,9 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             id="task-type-title"
             className="min-w-0 flex-1 text-[clamp(0.9rem,2.8vw,1rem)] font-semibold"
           >
-            Selecione uma tarefa para começar a coleta
+            {showAllTasks
+              ? "Todas as tarefas do pedido"
+              : "Selecione uma tarefa para começar a coleta"}
           </h2>
           <Badge
             variant="secondary"
@@ -91,7 +100,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "light"}
-            disabled={completed || order.lightTasks === 0}
+            disabled={completed || !lightHasPendingTasks}
             onClick={() => setSelectedTaskType("light")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "light"
@@ -109,7 +118,9 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
               <span className="mt-1 block text-xs text-neutral-500">
                 {order.lightTasks === 0
                   ? "Não é possível selecionar: não existem tarefas."
-                  : selectedTaskType === "light"
+                  : completed || !lightHasPendingTasks
+                    ? "Todas as tarefas deste grupo foram concluidas."
+                    : selectedTaskType === "light"
                     ? "Selecionada"
                     : "Toque para selecionar"}
               </span>
@@ -120,7 +131,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "heavy"}
-            disabled={completed || order.heavyTasks === 0}
+            disabled={completed || !heavyHasPendingTasks}
             onClick={() => setSelectedTaskType("heavy")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "heavy"
@@ -138,7 +149,9 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
               <span className="mt-1 block text-xs text-neutral-500">
                 {order.heavyTasks === 0
                   ? "Não é possível selecionar: não existem tarefas."
-                  : selectedTaskType === "heavy"
+                  : completed || !heavyHasPendingTasks
+                    ? "Todas as tarefas deste grupo foram concluidas."
+                    : selectedTaskType === "heavy"
                     ? "Selecionada"
                     : "Toque para selecionar"}
               </span>
@@ -156,20 +169,44 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
         )}
 
         <Card className="mt-4 gap-0 rounded-2xl p-3 shadow-sm sm:p-4">
-          {selectedTaskType ? (
+          {selectedTaskType || showAllTasks ? (
             <>
               {(() => {
-                const items = selectedTaskType === "light" ? order.lightItems : order.heavyItems;
-                const unitCount = selectedTaskType === "light" ? order.lightTasks : order.heavyTasks;
+                const lightItems = order.lightItems.map((item) => ({
+                  ...item,
+                  taskGroup: "Leve",
+                }));
+                const heavyItems = order.heavyItems.map((item) => ({
+                  ...item,
+                  taskGroup: "Pesada",
+                }));
+                const items = showAllTasks
+                  ? [...lightItems, ...heavyItems]
+                  : selectedTaskType === "light"
+                    ? lightItems
+                    : heavyItems;
+                const unitCount = showAllTasks
+                  ? order.units
+                  : selectedTaskType === "light"
+                    ? order.lightTasks
+                    : order.heavyTasks;
+                const completedCount = items.filter((item) => item.completed).length;
 
                 return (
                   <>
                     <div className="flex items-center justify-between gap-3">
                       <h3 className="font-semibold">
-                        Resumo da coleta {selectedTaskType === "light" ? "leve" : "pesada"}
+                        {showAllTasks
+                          ? "Resumo de todas as tarefas"
+                          : `Resumo da coleta ${selectedTaskType === "light" ? "leve" : "pesada"}`}
                       </h3>
                       <span className="shrink-0 text-xs text-neutral-500">
                         {items.length} {items.length === 1 ? "item" : "itens"} · {unitCount} un.
+                        {completedCount > 0 && (
+                          <span className="mt-1 block text-right font-medium text-emerald-700">
+                            {completedCount} de {items.length} concluídas
+                          </span>
+                        )}
                       </span>
                     </div>
                     {items.length === 0 ? (
@@ -182,13 +219,29 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
                           <li key={item.id} className="flex items-start justify-between gap-3 py-3">
                             <span className="min-w-0">
                               <span className="block break-words font-medium">{item.name}</span>
+                              {showAllTasks && (
+                                <span className="mt-0.5 block text-xs text-neutral-500">
+                                  Tarefa {item.taskGroup.toLowerCase()}
+                                </span>
+                              )}
                               {item.detail && (
                                 <span className="mt-0.5 block break-words text-xs text-neutral-500">
                                   {item.detail}
                                 </span>
                               )}
                             </span>
-                            <span className="shrink-0 font-semibold">{item.quantity} un.</span>
+                            <span className="flex shrink-0 flex-col items-end gap-1">
+                              <span className="font-semibold">{item.quantity} un.</span>
+                              {item.completed && (
+                                <Badge
+                                  variant="secondary"
+                                  className="gap-1 bg-emerald-50 text-emerald-700"
+                                >
+                                  <Check className="size-3" />
+                                  Concluída
+                                </Badge>
+                              )}
+                            </span>
                           </li>
                         ))}
                       </ul>

@@ -30,13 +30,13 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString, v => v.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName))
 );
 
+builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<AppDbSeeder>();
 
 using var host = builder.Build();
 using var scope = host.Services.CreateScope();
 
 var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-var unit = scope.ServiceProvider.GetRequiredService<UnitOfWork>();
 
 try
 {

@@ -3,5 +3,5 @@
 **/.vs/
 **/*.user
 **/TestResults/
-Dockerfile*
-.dockerignore
+**/Dockerfile*
+**/.dockerignore

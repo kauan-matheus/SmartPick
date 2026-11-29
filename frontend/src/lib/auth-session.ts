@@ -1,4 +1,5 @@
 import type { AuthResponse } from "@/lib/auth";
+import { enumName, userTypeNames } from "@/lib/enums";
 
 export const authStorageKey = "smartpick.auth";
 
@@ -42,7 +43,10 @@ export function getStoredAuth(): AuthResponse | null {
   try {
     const auth: unknown = JSON.parse(storedAuth);
     if (isAuthResponse(auth)) {
-      return auth;
+      const type = enumName(userTypeNames, auth.usuario.type);
+      if (type === "MANAGER" || type === "EMPLOYEE") {
+        return { ...auth, usuario: { ...auth.usuario, type } };
+      }
     }
   } catch {
     sessionStorage.removeItem(authStorageKey);

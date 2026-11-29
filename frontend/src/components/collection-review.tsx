@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   CircleAlert,
   CircleCheck,
   Forklift,
@@ -23,8 +22,6 @@ import {
 } from "@/lib/collection-session";
 import type { PickingPlan, PickingStop, TaskType } from "@/lib/picking";
 import type { Order } from "@/lib/orders";
-import { getErrorMessage } from "@/lib/auth";
-import { finishTasks } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 
 interface CollectionReviewProps {
@@ -103,8 +100,6 @@ function parseReviewData(
 
 export function CollectionReview({ order, taskType, stopsByType }: CollectionReviewProps) {
   const router = useRouter();
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState("");
   const stops = stopsByType[taskType];
   const storageKey = getCollectionReviewStorageKey(order.id, taskType);
   const otherTaskType = taskType === "light" ? "heavy" : "light";
@@ -143,9 +138,6 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
   const completedTaskTypes = completedTypesSnapshot
     ? (completedTypesSnapshot.split(",") as TaskType[])
     : [];
-  const canConclude =
-    completedTaskTypes.includes(taskType) &&
-    completedTaskTypes.includes(otherTaskType);
   const totalUnits = stops.reduce((sum, stop) => sum + stop.quantity, 0);
   const collectedUnits = reviewData.collected.reduce(
     (sum, quantity) => sum + quantity,
@@ -166,25 +158,10 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
   ).length;
   const taskCode = `${taskType === "heavy" ? "P" : "L"}07`;
 
-  async function handleConclude() {
-    if (!canConclude || submitting) return;
-    setSubmitting(true);
-    setSubmitError("");
-
-    try {
-      const taskIds = [...stopsByType.light, ...stopsByType.heavy].map(
-        (stop) => stop.id,
-      );
-      await finishTasks(taskIds);
-      sessionStorage.removeItem(storageKey);
-      sessionStorage.removeItem(otherStorageKey);
-      router.push("/tarefas-designadas");
-    } catch (error) {
-      setSubmitError(
-        getErrorMessage(error, "Não foi possível registrar a conclusão das tarefas."),
-      );
-      setSubmitting(false);
-    }
+  function handleClose() {
+    sessionStorage.removeItem(storageKey);
+    sessionStorage.removeItem(otherStorageKey);
+    router.push(`/tarefas-designadas/${order.id}`);
   }
 
   return (
@@ -362,21 +339,15 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
           </span>
         </p>
         <p className="mb-3 text-center text-[11px] text-neutral-500">
-          Confira os volumes antes de concluir.
+          Confira os volumes antes de fechar a tarefa.
         </p>
-        {submitError && (
-          <p role="alert" className="mb-3 text-center text-sm text-red-700">
-            {submitError}
-          </p>
-        )}
         <Button
           type="button"
-          onClick={handleConclude}
-          disabled={!canConclude || submitting}
+          onClick={handleClose}
           className="h-12 w-full rounded-xl bg-orange text-base font-semibold text-white hover:bg-orange/90"
         >
-          <Check className="size-5" />
-          {submitting ? "Registrando tarefas..." : "Concluir tarefa"}
+          <ArrowLeft className="size-5" />
+          Fechar tarefa
         </Button>
       </div>
     </main>
