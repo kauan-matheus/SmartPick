@@ -16,6 +16,10 @@ const statusConfig: Record<
     label: "Aguardando",
     badge: "bg-muted-bg text-neutral-600",
   },
+  em_progresso: {
+    label: "Em progresso",
+    badge: "bg-orange-soft text-orange",
+  },
   concluido: {
     label: "Concluído",
     badge: "bg-green-100 text-green-700",

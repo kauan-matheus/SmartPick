@@ -28,8 +28,9 @@ function isSortOrder(value: string): value is SortOrder {
 
 const priority: Record<Order["status"], number> = {
   alerta: 0,
-  aguardando: 1,
-  concluido: 2,
+  em_progresso: 1,
+  aguardando: 2,
+  concluido: 3,
 };
 
 function matchesFilter(order: Order, filter: Filter) {
