@@ -13,22 +13,25 @@ function subscribeToStorage(callback: () => void) {
   return () => window.removeEventListener("storage", callback);
 }
 
-function hasPageAuth(allowManager: boolean) {
+function hasPageAuth(allowManager: boolean, managerOnly: boolean) {
   const type = getStoredAuth()?.usuario.type;
+  if (managerOnly) return type === "MANAGER";
   return type === "EMPLOYEE" || (allowManager && type === "MANAGER");
 }
 
 export function AuthGuard({
   children,
   allowManager = false,
+  managerOnly = false,
 }: {
   children: ReactNode;
   allowManager?: boolean;
+  managerOnly?: boolean;
 }) {
   const router = useRouter();
   const isAuthorized = useSyncExternalStore(
     subscribeToStorage,
-    () => hasPageAuth(allowManager),
+    () => hasPageAuth(allowManager, managerOnly),
     () => false,
   );
 
@@ -36,12 +39,14 @@ export function AuthGuard({
     if (isAuthorized) return;
 
     const auth = getStoredAuth();
-    if (auth?.usuario.type === "MANAGER") {
+    if (auth?.usuario.type === "MANAGER" && !managerOnly) {
       router.replace("/gestor/dashboard");
+    } else if (auth?.usuario.type === "EMPLOYEE" && managerOnly) {
+      router.replace("/tarefas-designadas");
     } else {
       router.replace("/login");
     }
-  }, [isAuthorized, router]);
+  }, [isAuthorized, managerOnly, router]);
 
   if (!isAuthorized) {
     return (
