@@ -33,8 +33,6 @@ namespace PathFinderService.Domain.Tests.PathFinder.DistanceMatrixTestes
                 { "#", "#", "#", "#", "#", "#", "#", "#", "#", "#", "#", "#" }  // 7
             };
 
-
-
             var request = new Request
             {
                 Map = galpao,

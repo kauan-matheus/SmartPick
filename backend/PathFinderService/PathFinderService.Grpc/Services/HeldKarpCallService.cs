@@ -25,7 +25,9 @@ namespace PathFinderService.Grpc.Services
 
             var matrizDistanciasResult = matrizDistancias.DistanceMatrixProvider(matrixRequest);
 
-            var rota = HeldKarp.FindBestRoute(matrizDistanciasResult, out var result, out var matrix);
+            var rota = HeldKarp.FindBestRoute(matrizDistanciasResult, out var distancia, out var matrix);
+
+            var distanciaRand = DistanceMatrix.RandomRoute(matrizDistanciasResult);
 
             var reply = new CallReply{};
 
@@ -34,7 +36,8 @@ namespace PathFinderService.Grpc.Services
                 reply.Path.Add(val);
             }
 
-            reply.BestResult = (int)result;
+            reply.RandomResult = (int)distanciaRand;
+            reply.BestResult = (int)distancia;
 
             return Task.FromResult(reply);
         }

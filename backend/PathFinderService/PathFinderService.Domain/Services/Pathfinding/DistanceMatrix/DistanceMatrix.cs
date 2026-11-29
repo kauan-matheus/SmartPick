@@ -103,6 +103,41 @@ namespace PathFinderService.Domain.Services.Pathfinding.DistanceMatrix
 
             return pontos;
         }
+
+        public static long RandomRoute(int[,] distances)
+        {
+            long total = 0;
+
+            int start = 0;
+            int end = distances.GetLength(0) - 1;
+
+            int current = start;
+
+            List<int> remaining = Enumerable
+                .Range(1, end - 1)
+                .ToList();
+
+            Random random = Random.Shared;
+
+            while (remaining.Count > 0)
+            {
+                int randomIndex = random.Next(remaining.Count);
+
+                int next = remaining[randomIndex];
+                total += distances[current, next];
+
+                current = next;
+
+                remaining.RemoveAt(randomIndex);
+            }
+
+
+            total += distances[current, end];
+
+            return total;
+        }
+
+
     }
 
     public record Request()

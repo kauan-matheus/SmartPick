@@ -41,16 +41,12 @@ internal class Program
            );
 
         var matrizDistanciasResult = matrizDistancias.DistanceMatrixProvider(request);
-       // PrintaMatrizDistancia(request);
+        PrintaMatrizDistancia(request);
 
 
         var rst = HeldKarp.FindBestRoute(matrizDistanciasResult, out var result, out var matrix);
 
-        foreach ( var r in rst[1..^1])
-        {
-            //Console.WriteLine(r);
-            Console.WriteLine(request.Pickups[r-1]);
-        }
+        Console.Write($"Distancia aleatoria: {DistanceMatrix.RandomRoute(matrizDistanciasResult)}, Distancia Melhor rota: {result}");
 
 
     }
