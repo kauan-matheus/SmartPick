@@ -11,6 +11,7 @@ export interface PickingStop {
   detail: string;
   quantity: number;
   requiresForklift: boolean;
+  completed: boolean;
 }
 
 interface ApiTaskInPath {
@@ -39,27 +40,28 @@ function toStops(
   const itemsByTaskId = new Map(orderItems.map((item) => [item.id.toLowerCase(), item]));
 
   return tasks.map((task) => {
-    const item = itemsByTaskId.get(task.id.toLowerCase());
-    const position =
-      typeof task.position === "string"
-        ? {
-            address: task.position.trim() || "Endereço não informado",
-            location: "",
-          }
-        : {
-            address: `(${task.position.x}, ${task.position.y})`,
-            location: `Coordenadas do endereço · X ${task.position.x} · Y ${task.position.y}`,
-          };
-
-    return {
-      id: task.id,
-      ...position,
-      name: item?.name || task.description || "Produto",
-      detail: item?.detail ?? "",
-      quantity: task.quantity,
-      requiresForklift,
-    };
-  });
+      const item = itemsByTaskId.get(task.id.toLowerCase());
+      const position =
+        typeof task.position === "string"
+          ? {
+              address: task.position.trim() || "Endereço não informado",
+              location: "",
+            }
+          : {
+              address: `(${task.position.x}, ${task.position.y})`,
+              location: `Coordenadas do endereço · X ${task.position.x} · Y ${task.position.y}`,
+            };
+  
+      return {
+        id: task.id,
+        ...position,
+        name: item?.name || task.description || "Produto",
+        detail: item?.detail ?? "",
+        quantity: task.quantity,
+        requiresForklift,
+        completed: item?.completed ?? false,
+      };
+    });
 }
 
 export async function getPickingPlan(order: Order): Promise<PickingPlan> {

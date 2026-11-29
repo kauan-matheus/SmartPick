@@ -42,7 +42,9 @@ const justifyReasons = [
 export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
   const router = useRouter();
 
-  const [collected, setCollected] = useState<number[]>(stops.map(() => 0));
+  const [collected, setCollected] = useState<number[]>(
+    stops.map((stop) => (stop.completed ? stop.quantity : 0))
+  );
   const [justified, setJustified] = useState<Record<string, string>>({});
   const [showJustify, setShowJustify] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
