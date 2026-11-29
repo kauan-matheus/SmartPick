@@ -9,5 +9,8 @@ namespace WarehouseManagementService.Communication.Dto.Responses
     {
         public ICollection<ResponseTaskInPathDto> LightTasks { get; set; } = new List<ResponseTaskInPathDto>();
         public ICollection<ResponseTaskInPathDto> HeavyTasks { get; set; } = new List<ResponseTaskInPathDto>();
+
+        public string BestTime { get; set; } = "0";
+        public string RandomTime { get; set; } = "0";
     }
 }

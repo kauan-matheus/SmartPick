@@ -12,6 +12,7 @@ using WarehouseManagementService.Communication.Enums;
 using WarehouseManagementService.Domain.Entities;
 using WarehouseManagementService.Domain.Interfaces;
 using WarehouseManagementService.Domain.Models;
+using WarehouseManagementService.Domain.Services;
 
 namespace WarehouseManagementService.Application.Services.Path
 {
@@ -33,6 +34,9 @@ namespace WarehouseManagementService.Application.Services.Path
         {
             try
             {
+                
+
+
                 var maps = await _repository.Consultar<MapModel>().ToArrayAsync();
 
                 if (maps.Length == 0)
@@ -67,6 +71,9 @@ namespace WarehouseManagementService.Application.Services.Path
                 var lightPickups = new List<PickupClass>();
                 var heavyPickups = new List<PickupClass>();
 
+                CallReply reply1 = null;
+                CallReply reply2 = null;
+
                 foreach (var task in tasks)
                 {
                     var product = await _repository.ConsultarPorId<ProductModel>(task.ProductId);
@@ -88,7 +95,7 @@ namespace WarehouseManagementService.Application.Services.Path
 
                     var input1 = PathFinderLib.ToProto(request1);
 
-                    var reply1 = await client.HeldCarpCallAsync(input1);
+                    reply1 = await client.HeldCarpCallAsync(input1);
 
                     lightPickups = reply1.Path
                         .Skip(1)
@@ -107,7 +114,7 @@ namespace WarehouseManagementService.Application.Services.Path
 
                     var input2 = PathFinderLib.ToProto(request2);
 
-                    var reply2 = await client.HeldCarpCallAsync(input2);
+                    reply2 = await client.HeldCarpCallAsync(input2);
 
                     heavyPickups = reply2.Path
                         .Skip(1)
@@ -117,11 +124,16 @@ namespace WarehouseManagementService.Application.Services.Path
 
                     heavyTasks = heavyTasks.OrderBy(t => heavyPickups.IndexOf(heavyPickups.First(p => p.ProductId == t.ProductId))).ToList();
                 }
-                
+
+                int bestTime = (reply1 is null ? 0 : reply1.BestResult) + (reply2 is null ? 0 : reply2.BestResult);
+                int randTime = (reply1 is null ? 0 : reply1.RandomResult) + (reply2 is null ? 0 : reply2.RandomResult);
+
                 var result = new ResponsePathDto
                 {
                     LightTasks = lightTasks.Select(t => t.ToPathDto(lightPickups.First(p => p.ProductId == t.ProductId).Nome)).ToList(),
-                    HeavyTasks = heavyTasks.Select(t => t.ToPathDto(heavyPickups.First(p => p.ProductId == t.ProductId).Nome)).ToList()
+                    HeavyTasks = heavyTasks.Select(t => t.ToPathDto(heavyPickups.First(p => p.ProductId == t.ProductId).Nome)).ToList(),
+                    BestTime = DistanceToTime.ConvertDistanceInTime(bestTime),
+                    RandomTime = DistanceToTime.ConvertDistanceInTime(randTime),
                 };
 
                 return ServiceResponse<ResponsePathDto>.Ok(result);
