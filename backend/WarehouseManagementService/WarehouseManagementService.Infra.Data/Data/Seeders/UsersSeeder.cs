@@ -68,6 +68,8 @@ namespace WarehouseManagementService.Infra.Data.Data.Seeders
                     }
                 };
 
+                await context.AddRangeAsync(usuarios);
+
                 await unit.Commit();
                 await unit.CommitTransaction();
             }

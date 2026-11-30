@@ -208,7 +208,7 @@ namespace WarehouseManagementService.Infra.Data.Data.Seeders
                             new[] { ".", ".", ".", "#", "#", "#", "#", "#", "#", "#", "#", "#", "#", "#", "#", "#", "#", ".", "#", "#", "#", ".", ".", "#" }
                     },
                         Start = new Ponto { X = 22, Y = 12 },
-                        End = new Ponto { X = 23, Y = 6 },
+                        End = new Ponto { X = 22, Y = 7 },
                         Pickups = pickups
                 };
 
