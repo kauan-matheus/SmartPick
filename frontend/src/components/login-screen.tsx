@@ -80,7 +80,7 @@ export function LoginScreen() {
         />
       </div>
 
-      <header className="relative z-10 mx-auto flex h-16 w-full max-w-lg items-center px-5">
+      <header className="relative z-10 flex h-16 w-full items-center px-[clamp(1.25rem,4vw,4rem)]">
         <div className="flex items-center gap-2.5">
           <span className="flex size-9 items-center justify-center rounded-xl bg-neutral-950 text-white">
             <Warehouse className="size-[18px]" aria-hidden="true" />

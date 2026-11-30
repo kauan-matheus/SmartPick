@@ -6,7 +6,8 @@ export type OrderStatus =
   | "aguardando"
   | "em_progresso"
   | "em_verificacao"
-  | "concluido";
+  | "concluido"
+  | "cancelado";
 
 export interface OrderTaskSummary {
   id: string;
@@ -105,9 +106,8 @@ function taskIsFinished(value: number | string): boolean {
 function toOrder(
   order: ApiOrder,
   productsById: Map<string, ApiProduct>,
-): Order | null {
+): Order {
   const apiStatus = enumName(orderStatusNames, order.status);
-  if (apiStatus === "CANCELED") return null;
 
   let lightTasks = 0;
   let heavyTasks = 0;
@@ -137,7 +137,8 @@ function toOrder(
 
   const pickupAt = new Date(order.dataColeta).getTime();
   let status: OrderStatus = "aguardando";
-  if (apiStatus === "FINISHED") status = "concluido";
+  if (apiStatus === "CANCELED") status = "cancelado";
+  else if (apiStatus === "FINISHED") status = "concluido";
   else if ([...lightItems, ...heavyItems].some((item) => item.completed)) {
     status = "em_progresso";
   } else if (pickupAt - Date.now() <= ALERT_WINDOW_MS) status = "alerta";
@@ -174,7 +175,7 @@ export async function getOrders(): Promise<Order[]> {
 
   return ordersRes.data.flatMap((order) => {
     const mapped = toOrder(order, productsById);
-    return mapped ? [applyPendingCancellation(mapped, requestsRes.data)] : [];
+    return [applyPendingCancellation(mapped, requestsRes.data)];
   });
 }
 

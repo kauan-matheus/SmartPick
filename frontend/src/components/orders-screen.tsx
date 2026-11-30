@@ -10,7 +10,7 @@ import { getErrorMessage } from "@/lib/auth";
 import { getOrders, type Order } from "@/lib/orders";
 import { cn } from "@/lib/utils";
 
-type Filter = "todos" | "abertos" | "alerta" | "concluidos";
+type Filter = "todos" | "abertos" | "alerta" | "analise" | "concluidos" | "cancelados";
 type SortOrder =
   | "priority"
   | "completion"
@@ -32,6 +32,7 @@ const priority: Record<Order["status"], number> = {
   em_verificacao: 2,
   aguardando: 3,
   concluido: 4,
+  cancelado: 5,
 };
 
 function matchesFilter(order: Order, filter: Filter) {
@@ -39,11 +40,15 @@ function matchesFilter(order: Order, filter: Filter) {
     case "todos":
       return true;
     case "abertos":
-      return order.status !== "concluido";
+      return order.status !== "concluido" && order.status !== "cancelado" && order.status !== "em_verificacao";
     case "alerta":
       return order.status === "alerta";
+    case "analise":
+      return order.status === "em_verificacao";
     case "concluidos":
       return order.status === "concluido";
+    case "cancelados":
+      return order.status === "cancelado";
   }
 }
 
@@ -91,7 +96,9 @@ export function OrdersScreen() {
       key: "alerta",
       label: `Com alerta · ${orders.filter((o) => matchesFilter(o, "alerta")).length}`,
     },
+    { key: "analise", label: `Em an\u00e1lise · ${orders.filter((o) => matchesFilter(o, "analise")).length}` },
     { key: "concluidos", label: "Concluídos" },
+    { key: "cancelados", label: "Cancelados" },
   ];
 
   const visible = orders
@@ -122,8 +129,12 @@ export function OrdersScreen() {
     filter === "todos"
       ? "pedidos"
       : filter === "concluidos"
-        ? "pedidos concluídos"
-        : "pedidos em aberto";
+        ? "pedidos conclu\u00eddos"
+        : filter === "analise"
+          ? "pedidos em an\u00e1lise"
+        : filter === "cancelados"
+          ? "pedidos cancelados"
+          : "pedidos em aberto";
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8">
@@ -156,23 +167,25 @@ export function OrdersScreen() {
       </div>
 
       {/* Filtros */}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {filters.map(({ key, label }) => (
-          <Button
-            key={key}
-            size="sm"
-            variant="ghost"
-            onClick={() => setFilter(key)}
-            className={cn(
-              "h-7 rounded-full px-3 text-xs",
-              filter === key
-                ? "bg-orange-soft font-semibold text-orange hover:bg-orange-soft"
-                : "bg-[#f3efe9] text-neutral-600"
-            )}
-          >
-            {label}
-          </Button>
-        ))}
+      <div className="orders-filter-scrollbar -mx-4 mt-4 overflow-x-auto px-4 pb-2" aria-label="Filtros de pedidos">
+        <div className="flex w-max flex-nowrap gap-2">
+          {filters.map(({ key, label }) => (
+            <Button
+              key={key}
+              size="sm"
+              variant="ghost"
+              onClick={() => setFilter(key)}
+              className={cn(
+                "h-7 shrink-0 rounded-full px-3 text-xs",
+                filter === key
+                  ? "bg-orange-soft font-semibold text-orange hover:bg-orange-soft"
+                  : "bg-[#f3efe9] text-neutral-600"
+              )}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
 
       {/* Contagem + ordenação */}
