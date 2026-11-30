@@ -28,12 +28,15 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
   const router = useRouter();
   const [selectedTaskType, setSelectedTaskType] = useState<TaskType | null>(null);
   const completed = order.status === "concluido";
+  const canceled = order.status === "cancelado";
   const underReview = order.status === "em_verificacao";
-  const showAllTasks = completed || underReview;
+  const showAllTasks = completed || underReview || canceled;
   const lightHasPendingTasks = order.lightItems.some((item) => !item.completed);
   const heavyHasPendingTasks = order.heavyItems.some((item) => !item.completed);
   const statusLabel = underReview
     ? "Em verifica\u00e7\u00e3o"
+    : canceled
+      ? "Cancelado"
     : completed
       ? "Conclu\u00edda"
       : order.status === "em_progresso"
@@ -92,6 +95,13 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
         </Card>
       )}
 
+      {canceled && (
+        <Card className="mt-4 gap-2 rounded-2xl border-red-200 bg-red-50 p-4 shadow-sm">
+          <p className="font-semibold text-red-800">Pedido cancelado</p>
+          <p className="text-sm text-red-800">A coleta não pode ser iniciada porque este pedido foi cancelado.</p>
+        </Card>
+      )}
+
       <section className="mt-5 sm:mt-6" aria-labelledby="task-type-title">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2
@@ -121,7 +131,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "light"}
-            disabled={completed || underReview || !lightHasPendingTasks}
+            disabled={completed || underReview || canceled || !lightHasPendingTasks}
             onClick={() => setSelectedTaskType("light")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "light"
@@ -152,7 +162,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "heavy"}
-            disabled={completed || underReview || !heavyHasPendingTasks}
+            disabled={completed || underReview || canceled || !heavyHasPendingTasks}
             onClick={() => setSelectedTaskType("heavy")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "heavy"
@@ -280,7 +290,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
 
         <Button
           type="button"
-          disabled={completed || underReview || selectedTaskType === null}
+          disabled={completed || underReview || canceled || selectedTaskType === null}
           onClick={() =>
             router.push(`/coleta-guiada/${order.id}?tipo=${selectedTaskType}`)
           }
@@ -293,6 +303,8 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             </>
           ) : underReview ? (
             <span>Pedido em verificacao</span>
+          ) : canceled ? (
+            <span>Pedido cancelado</span>
           ) : (
             <>
               <ArrowRight className="size-5" />

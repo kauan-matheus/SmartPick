@@ -55,6 +55,8 @@ function getStatusLabel(status: Order["status"]) {
       return "Em progresso";
     case "em_verificacao":
       return "Em verifica\u00e7\u00e3o";
+    case "cancelado":
+      return "Cancelado";
     case "alerta":
       return "Alerta de prazo";
     default:
@@ -70,6 +72,8 @@ function getStatusClass(status: Order["status"]) {
       return "bg-orange-soft text-orange";
     case "em_verificacao":
       return "bg-amber-100 text-amber-800";
+    case "cancelado":
+      return "bg-red-100 text-red-700";
     case "alerta":
       return "bg-warn-bg text-warn-fg";
     default:

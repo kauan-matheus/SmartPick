@@ -24,6 +24,10 @@ const statusConfig: Record<
     label: "Em verificação",
     badge: "bg-amber-100 text-amber-800",
   },
+  cancelado: {
+    label: "Cancelado",
+    badge: "bg-red-100 text-red-700",
+  },
   concluido: {
     label: "Concluído",
     badge: "bg-green-100 text-green-700",

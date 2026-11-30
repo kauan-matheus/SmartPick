@@ -40,7 +40,10 @@ export function OrderRouteContent({ screen }: { screen: Screen }) {
           return;
         }
 
-        if (screen !== "details" && result.status === "em_verificacao") {
+        if (
+          screen !== "details" &&
+          (result.status === "em_verificacao" || result.status === "cancelado")
+        ) {
           setOrder(result);
           router.replace(`/tarefas-designadas/${result.id}`);
           return;

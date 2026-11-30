@@ -196,3 +196,22 @@
     @apply font-sans;
   }
 }
+
+.orders-filter-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #e8790c #f3efe9;
+}
+
+.orders-filter-scrollbar::-webkit-scrollbar {
+  height: 6px;
+}
+
+.orders-filter-scrollbar::-webkit-scrollbar-track {
+  border-radius: 9999px;
+  background: #f3efe9;
+}
+
+.orders-filter-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: #e8790c;
+}
