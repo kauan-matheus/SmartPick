@@ -1,16 +1,15 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
   CircleAlert,
   CircleCheck,
-  Forklift,
+  Clock3,
   MapPin,
-  Package,
-  PackageOpen,
   TriangleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,6 +33,24 @@ const taskTypes: TaskType[] = ["light", "heavy"];
 
 function getServerSnapshot() {
   return "";
+}
+
+function parseRouteTime(value: string): number | null {
+  const parts = value.trim().split(":").map(Number);
+  if (parts.length < 1 || parts.length > 3 || parts.some((part) => !Number.isFinite(part))) {
+    return null;
+  }
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0];
+}
+
+function formatRouteTime(seconds: number) {
+  const wholeSeconds = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(wholeSeconds / 60);
+  const remainingSeconds = wholeSeconds % 60;
+  if (minutes === 0) return `${remainingSeconds} s`;
+  return `${minutes} min ${remainingSeconds} s`;
 }
 
 function parseReviewData(
@@ -108,7 +125,7 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
     otherTaskType
   );
   const emptyReviewData: CollectionReviewData = {
-    collected: stops.map(() => 0),
+    collected: stops.map((stop) => (stop.completed ? stop.quantity : 0)),
     justified: {},
   };
   const reviewSnapshot = useSyncExternalStore(
@@ -127,7 +144,8 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
           );
           return (
             taskStops.length === 0 ||
-            parseReviewData(taskSnapshot ?? "", taskStops) !== null
+            parseReviewData(taskSnapshot ?? "", taskStops) !== null ||
+            taskStops.every((stop) => stop.completed)
           );
         })
         .join(","),
@@ -138,7 +156,6 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
   const completedTaskTypes = completedTypesSnapshot
     ? (completedTypesSnapshot.split(",") as TaskType[])
     : [];
-  const totalUnits = stops.reduce((sum, stop) => sum + stop.quantity, 0);
   const collectedUnits = reviewData.collected.reduce(
     (sum, quantity) => sum + quantity,
     0
@@ -151,12 +168,11 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
         : 0),
     0
   );
-  const validatedAddresses = stops.filter(
-    (stop, index) =>
-      reviewData.collected[index] >= stop.quantity ||
-      Boolean(reviewData.justified[stop.id])
-  ).length;
-  const taskCode = `${taskType === "heavy" ? "P" : "L"}07`;
+  const bestRouteSeconds = parseRouteTime(stopsByType.bestTime);
+  const randomRouteSeconds = parseRouteTime(stopsByType.randomTime);
+  const routeTimeDifference = bestRouteSeconds !== null && randomRouteSeconds !== null
+    ? randomRouteSeconds - bestRouteSeconds
+    : null;
 
   function handleClose() {
     sessionStorage.removeItem(storageKey);
@@ -179,53 +195,44 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
           <div>
             <h1 className="text-xl font-semibold md:text-2xl">Revisar coleta</h1>
             <p className="mt-1 text-sm text-neutral-500">
-              Histórico coletado · Tarefa {taskCode}
+              {"Hist\u00f3rico coletado \u00b7 Grupo de tarefas "}{taskType === "heavy" ? "Pesadas" : "Leves"}
             </p>
           </div>
         </div>
       </div>
 
-      <section
-        className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
-        aria-label="Resumo da revisão"
-      >
-        <Card className="relative items-center justify-center rounded-2xl p-3 text-center shadow-sm">
-          <span
-            aria-hidden="true"
-            className="absolute inset-y-0 left-0 flex items-center pl-4 text-neutral-800 sm:pl-6 md:pl-8"
-          >
-            <Package className="size-6" strokeWidth={1.8} />
-          </span>
-          <div className="flex w-full flex-col items-center gap-0.5 text-center">
-            <p className="text-2xl leading-none font-bold text-orange">
-              {collectedUnits} de {totalUnits}
-            </p>
-            <p className="text-center text-xs leading-none text-neutral-500">
-              unidades coletadas
-            </p>
+
+      {bestRouteSeconds !== null && randomRouteSeconds !== null && (
+        <Card className="mt-4 gap-3 rounded-2xl p-4 shadow-sm">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Clock3 className="size-4 text-orange" />
+            Comparação dos tempos da rota
+          </h2>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl bg-emerald-50 p-3">
+              <p className="text-xs text-emerald-800">Concluída em</p>
+              <p className="mt-1 text-lg font-semibold text-emerald-900">
+                {formatRouteTime(bestRouteSeconds)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#f3efe9] p-3">
+              <p className="text-xs text-neutral-600">Estimado sem sequência</p>
+              <p className="mt-1 text-lg font-semibold text-neutral-900">
+                {formatRouteTime(randomRouteSeconds)}
+              </p>
+            </div>
           </div>
-        </Card>
-        <Card className="relative items-center justify-center rounded-2xl p-3 text-center shadow-sm">
-          <span
-            aria-hidden="true"
-            className="absolute inset-y-0 left-0 flex items-center pl-4 text-neutral-800 sm:pl-6 md:pl-8"
-          >
-            {taskType === "heavy" ? (
-              <Forklift className="size-6" strokeWidth={1.8} />
-            ) : (
-              <PackageOpen className="size-6" strokeWidth={1.8} />
-            )}
-          </span>
-          <div className="flex w-full flex-col items-center gap-0.5 text-center">
-            <p className="text-2xl leading-none font-bold text-orange">
-              {validatedAddresses} de {stops.length}
+          {routeTimeDifference !== null && (
+            <p className="text-sm text-neutral-600">
+              {routeTimeDifference > 0
+                ? `A rota realizada economiza ${formatRouteTime(routeTimeDifference)} em relação à rota estimada sem sequência.`
+                : routeTimeDifference < 0
+                  ? `A melhor rota leva ${formatRouteTime(Math.abs(routeTimeDifference))} a mais que a rota aleatória.`
+                  : "Os dois tempos são iguais."}
             </p>
-            <p className="text-center text-xs leading-none text-neutral-500">
-              endereços validados
-            </p>
-          </div>
+          )}
         </Card>
-      </section>
+      )}
 
       {taskType === "heavy" && (
         <div
@@ -315,39 +322,38 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
         </Card>
       </section>
 
+      <Image
+        src="/metric-validated.svg"
+        alt="Métrica validada: um metro equivale a 0,07 minuto, aproximadamente 4,2 segundos"
+        width={1036}
+        height={200}
+        className="mx-auto mt-4 h-auto w-[65%] max-w-sm rounded-2xl"
+      />
+
       <div className="sticky bottom-0 -mx-4 mt-auto border-t border-[#e8e2d9] bg-[#faf8f5]/95 px-4 pb-4 pt-3 backdrop-blur md:-mx-8 md:px-8">
-        {!completedTaskTypes.includes(otherTaskType) &&
-          stopsByType[otherTaskType].length > 0 && (
+        {stopsByType[otherTaskType].length > 0 && (
           <Button
             type="button"
             variant="outline"
-            onClick={() =>
-              router.push(
-                `/coleta-guiada/${order.id}?tipo=${otherTaskType}`
-              )
-            }
+            onClick={() => router.push(
+              completedTaskTypes.includes(otherTaskType)
+                ? `/revisar-coleta/${order.id}?tipo=${otherTaskType}`
+                : `/coleta-guiada/${order.id}?tipo=${otherTaskType}`
+            )}
             className="mb-3 h-12 w-full rounded-xl border border-orange/30 bg-orange-soft text-base font-semibold text-orange hover:bg-orange/15 hover:text-orange"
           >
             <ArrowRight className="size-5" />
-            Coleta {otherTaskType === "heavy" ? "Pesada" : "Leve"}
+            {completedTaskTypes.includes(otherTaskType) ? "Revisar coleta " : "Coleta "}
+            {otherTaskType === "heavy" ? "Pesada" : "Leve"}
           </Button>
         )}
-        <p className="mb-2 flex items-center justify-center gap-2 text-xs text-neutral-500">
-          <MapPin className="size-4 text-orange" />
-          <span>
-            Leve os {collectedUnits} volumes à área de expedição E2
-          </span>
-        </p>
-        <p className="mb-3 text-center text-[11px] text-neutral-500">
-          Confira os volumes antes de fechar a tarefa.
-        </p>
         <Button
           type="button"
           onClick={handleClose}
           className="h-12 w-full rounded-xl bg-orange text-base font-semibold text-white hover:bg-orange/90"
         >
           <ArrowLeft className="size-5" />
-          Fechar tarefa
+          Fechar revisão
         </Button>
       </div>
     </main>

@@ -25,11 +25,15 @@ interface ApiTaskInPath {
 interface ApiPickingPlan {
   lightTasks: ApiTaskInPath[];
   heavyTasks: ApiTaskInPath[];
+  bestTime: string;
+  randomTime: string;
 }
 
 export interface PickingPlan {
   light: PickingStop[];
   heavy: PickingStop[];
+  bestTime: string;
+  randomTime: string;
 }
 
 function toStops(
@@ -72,5 +76,7 @@ export async function getPickingPlan(order: Order): Promise<PickingPlan> {
   return {
     light: toStops(data.lightTasks ?? [], order.lightItems, false),
     heavy: toStops(data.heavyTasks ?? [], order.heavyItems, true),
+    bestTime: data.bestTime ?? "0",
+    randomTime: data.randomTime ?? "0",
   };
 }

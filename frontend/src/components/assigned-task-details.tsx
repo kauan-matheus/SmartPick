@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Eye,
 
   Forklift,
   Package,
@@ -33,6 +34,11 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
   const showAllTasks = completed || underReview || canceled;
   const lightHasPendingTasks = order.lightItems.some((item) => !item.completed);
   const heavyHasPendingTasks = order.heavyItems.some((item) => !item.completed);
+  const selectedGroupCompleted = selectedTaskType === "light"
+    ? !lightHasPendingTasks
+    : selectedTaskType === "heavy"
+      ? !heavyHasPendingTasks
+      : false;
   const statusLabel = underReview
     ? "Em verifica\u00e7\u00e3o"
     : canceled
@@ -111,8 +117,10 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             {underReview
               ? "Pedido em verifica\u00e7\u00e3o"
               : showAllTasks
-              ? "Todas as tarefas do pedido"
-              : "Selecione uma tarefa para começar a coleta"}
+                ? "Todas as tarefas do pedido"
+                : completed
+                  ? "Selecione um grupo para revisar a coleta"
+                  : "Selecione uma tarefa para come\u00e7ar a coleta"}
           </h2>
           <Badge
             variant="secondary"
@@ -131,7 +139,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "light"}
-            disabled={completed || underReview || canceled || !lightHasPendingTasks}
+            disabled={underReview || canceled || order.lightTasks === 0}
             onClick={() => setSelectedTaskType("light")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "light"
@@ -162,7 +170,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "heavy"}
-            disabled={completed || underReview || canceled || !heavyHasPendingTasks}
+            disabled={underReview || canceled || order.heavyTasks === 0}
             onClick={() => setSelectedTaskType("heavy")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "heavy"
@@ -283,23 +291,28 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             </>
           ) : (
             <p className="py-2 text-sm text-neutral-500">
-              Selecione um grupo para ver os itens da coleta.
+              {completed
+                ? "Selecione um grupo para ver a revisao da coleta."
+                : "Selecione um grupo para ver os itens da coleta."}
             </p>
           )}
         </Card>
 
         <Button
           type="button"
-          disabled={completed || underReview || canceled || selectedTaskType === null}
+          disabled={underReview || canceled || selectedTaskType === null}
           onClick={() =>
-            router.push(`/coleta-guiada/${order.id}?tipo=${selectedTaskType}`)
+            router.push(selectedGroupCompleted
+              ? `/revisar-coleta/${order.id}?tipo=${selectedTaskType}`
+              : `/coleta-guiada/${order.id}?tipo=${selectedTaskType}`)
           }
           className="mt-4 h-12 w-full rounded-xl bg-orange text-base font-semibold text-white hover:bg-orange/90"
         >
-          {completed ? (
+          {selectedGroupCompleted ? (
             <>
-              <Check className="size-5" />
-              Coleta concluída
+              <Eye className="size-5" />
+              {"Ver revis\u00e3o da coleta"}
+            
             </>
           ) : underReview ? (
             <span>Pedido em verificacao</span>

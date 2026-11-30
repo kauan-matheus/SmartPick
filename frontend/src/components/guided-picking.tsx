@@ -88,7 +88,6 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
 
   const totalUnits = stops.reduce((sum, stop) => sum + stop.quantity, 0);
   const collectedUnits = collected.reduce((sum, value) => sum + value, 0);
-  const taskCode = `${taskType === "heavy" ? "P" : "L"}07`;
 
   function showTaskCompletedFeedback() {
     if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
@@ -244,7 +243,7 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
           <div>
             <h1 className="text-xl font-semibold md:text-2xl">Coleta guiada</h1>
             <p className="mt-1 text-sm text-neutral-500">
-              Tarefa {taskCode} · Pedido #{order.id}
+              Grupo de tarefas {taskType === "heavy" ? "Pesadas" : "Leves"} · Pedido #{order.id}
             </p>
           </div>
         </div>

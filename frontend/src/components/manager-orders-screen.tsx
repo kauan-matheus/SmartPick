@@ -30,6 +30,18 @@ interface ApiProduct {
   access: number | string;
 }
 
+interface ApiHistoricTask {
+  event: number | string;
+  creationDate: string;
+  taskId: string;
+  userId: string;
+}
+
+interface ApiUser {
+  id: string;
+  nome: string;
+}
+
 interface OrderTaskForm {
   productId: string;
   quantity: string;
@@ -133,6 +145,8 @@ function Modal({
 export function ManagerOrdersScreen() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<ApiProduct[]>([]);
+  const [usersById, setUsersById] = useState<Record<string, string>>({});
+  const [finishersByTaskId, setFinishersByTaskId] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
@@ -153,12 +167,33 @@ export function ManagerOrdersScreen() {
     setLoading(true);
     setLoadError("");
     try {
-      const [orderData, productResponse] = await Promise.all([
+      const [orderData, productResponse, historyResponse, usersResponse] = await Promise.all([
         getOrders(),
         api.get<ApiProduct[]>("/api/Product"),
+        api.get<ApiHistoricTask[]>("/api/Historic/HistoricoTarefas"),
+        api.get<ApiUser[]>("/api/User"),
       ]);
       setOrders(orderData);
       setProducts(productResponse.data);
+      setUsersById(
+        Object.fromEntries(usersResponse.data.map((user) => [user.id.toLowerCase(), user.nome])),
+      );
+
+      const finishedHistory = historyResponse.data
+        .filter((entry) => String(entry.event).trim().toUpperCase() === "TASKFINISHED" || String(entry.event) === "4")
+        .sort((first, second) => {
+          const firstDate = Date.parse(first.creationDate);
+          const secondDate = Date.parse(second.creationDate);
+          return Number.isFinite(firstDate) && Number.isFinite(secondDate)
+            ? secondDate - firstDate
+            : 0;
+        });
+      const finishers: Record<string, string> = {};
+      for (const entry of finishedHistory) {
+        const taskId = entry.taskId.toLowerCase();
+        if (!(taskId in finishers)) finishers[taskId] = entry.userId.toLowerCase();
+      }
+      setFinishersByTaskId(finishers);
     } catch (error) {
       setLoadError(
         getErrorMessage(error, "Não foi possível carregar os pedidos."),
@@ -515,7 +550,17 @@ export function ManagerOrdersScreen() {
                       {group.items.map((item) => (
                         <li key={item.id} className="flex items-start justify-between gap-3 py-2.5">
                           <span className="min-w-0"><span className="block break-words font-medium">{item.name}</span>{item.detail && <span className="mt-0.5 block text-xs text-neutral-500">{item.detail}</span>}</span>
-                          <span className="shrink-0 text-right"><span className="block font-semibold">{item.quantity} un.</span><span className={`mt-1 block text-xs ${item.completed ? "text-emerald-700" : "text-neutral-500"}`}>{item.completed ? "Concluída" : "Pendente"}</span></span>
+                          <span className="shrink-0 text-right">
+                            <span className="block font-semibold">{item.quantity} un.</span>
+                            <span className={`mt-1 block text-xs ${item.completed ? "text-emerald-700" : "text-neutral-500"}`}>
+                              {item.completed ? "Conclu\u00edda" : "Pendente"}
+                            </span>
+                            {item.completed && (
+                              <span className="mt-1 block max-w-48 text-xs text-neutral-500">
+                                {"Respons\u00e1vel: "}{usersById[finishersByTaskId[item.id.toLowerCase()]] ?? "Funcion\u00e1rio n\u00e3o identificado"}
+                              </span>
+                            )}
+                          </span>
                         </li>
                       ))}
                     </ul>
