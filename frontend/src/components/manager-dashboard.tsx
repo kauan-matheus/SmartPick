@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarDays,
@@ -10,20 +10,23 @@ import {
   Clock3,
   LogOut,
   PackageCheck,
+  RotateCw,
   Warehouse,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { BottomNav } from "@/components/bottom-nav";
 import { Sidebar } from "@/components/sidebar";
 import { clearSession, getStoredAuth } from "@/lib/auth-session";
+import { getErrorMessage } from "@/lib/auth";
 import { managerSessionStorageKey } from "@/lib/manager-session";
+import { api } from "@/lib/api";
+import { getOrders, type Order, type OrderStatus } from "@/lib/orders";
 
 const metrics = [
   {
     label: "Pedidos pendentes",
     key: "pending",
     shortLabel: "Pendentes",
-    description: "Aguardando conclusão",
     icon: Clock3,
     iconClass: "bg-orange-50 text-orange-700",
     barClass: "bg-[#ed8a24]",
@@ -32,7 +35,6 @@ const metrics = [
     label: "Pedidos concluídos",
     key: "completed",
     shortLabel: "Concluídos",
-    description: "Finalizados pela operação",
     icon: CheckCircle2,
     iconClass: "bg-emerald-50 text-emerald-700",
     barClass: "bg-[#3caa72]",
@@ -41,7 +43,6 @@ const metrics = [
     label: "Total de pedidos",
     key: "total",
     shortLabel: "Total recebido",
-    description: "Pedidos recebidos no período",
     icon: PackageCheck,
     iconClass: "bg-blue-50 text-blue-700",
     barClass: "bg-[#4386d7]",
@@ -50,7 +51,6 @@ const metrics = [
   key: "pending" | "completed" | "total";
   label: string;
   shortLabel: string;
-  description: string;
   icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   iconClass: string;
   barClass: string;
@@ -141,20 +141,37 @@ function getDateRange(
   };
 }
 
-function demoRate(dayNumber: number, offset: number) {
-  const value = Math.sin((dayNumber + offset) * 12.9898) * 43758.5453;
-  return value - Math.floor(value);
+interface ApiHistoricOrder {
+  event: number | string;
+  creationDate: string;
+  orderId: string;
+}
+
+interface DashboardOrderRecord {
+  createdAt: string;
+  status: OrderStatus | null;
+}
+
+function isOrderCreated(value: number | string) {
+  const normalized = String(value).trim().toUpperCase();
+  return normalized === "0" || normalized === "ORDERCREATED";
+}
+
+function calendarDayNumber(date: Date) {
+  return Math.floor(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000,
+  );
 }
 
 function createTimeline(
   period: PeriodOption,
   range: DateRange | null,
+  records: DashboardOrderRecord[],
 ): TimelineBucket[] {
   if (!range) return [];
 
-  const dayInMs = 24 * 60 * 60 * 1000;
   const durationInDays =
-    Math.floor((range.end.getTime() - range.start.getTime()) / dayInMs) + 1;
+    calendarDayNumber(range.end) - calendarDayNumber(range.start) + 1;
   const bucketCount =
     period === "last-15-days"
       ? 5
@@ -167,21 +184,10 @@ function createTimeline(
             : durationInDays <= 45
               ? 6
               : Math.min(12, Math.max(6, Math.ceil(durationInDays / 30)));
-  return Array.from({ length: bucketCount }, (_, index) => {
+  const buckets = Array.from({ length: bucketCount }, (_, index) => {
     const bucketStartOffset = Math.floor((index * durationInDays) / bucketCount);
-    const bucketEndOffset =
-      Math.floor(((index + 1) * durationInDays) / bucketCount) - 1;
     const bucketStart = new Date(range.start);
     bucketStart.setDate(bucketStart.getDate() + bucketStartOffset);
-    const bucketDays = Math.max(1, bucketEndOffset - bucketStartOffset + 1);
-    const dayNumber = Math.floor(bucketStart.getTime() / dayInMs);
-    const pending = Math.round(
-      bucketDays * (0.7 + demoRate(dayNumber, 0) * 0.8),
-    );
-    const completed = Math.round(
-      bucketDays * (1.8 + demoRate(dayNumber, 137) * 1.5),
-    );
-    const total = pending + completed;
     const label =
       durationInDays <= 90
         ? new Intl.DateTimeFormat("pt-BR", {
@@ -194,8 +200,30 @@ function createTimeline(
           })
             .format(bucketStart);
 
-    return { date: bucketStart, label, pending, completed, total };
+    return { date: bucketStart, label, pending: 0, completed: 0, total: 0 };
   });
+
+  const rangeStart = calendarDayNumber(range.start);
+  const rangeEnd = calendarDayNumber(range.end);
+  for (const record of records) {
+    const createdAt = new Date(record.createdAt);
+    if (!Number.isFinite(createdAt.getTime())) continue;
+
+    const createdDay = calendarDayNumber(createdAt);
+    if (createdDay < rangeStart || createdDay > rangeEnd) continue;
+
+    const offset = createdDay - rangeStart;
+    const bucketIndex = Math.min(
+      bucketCount - 1,
+      Math.floor((offset * bucketCount) / durationInDays),
+    );
+    const bucket = buckets[bucketIndex];
+    bucket.total += 1;
+    if (record.status === "concluido") bucket.completed += 1;
+    else if (record.status && record.status !== "cancelado") bucket.pending += 1;
+  }
+
+  return buckets;
 }
 
 function DatePicker({
@@ -332,12 +360,50 @@ function DatePicker({
 export function ManagerDashboard() {
   const router = useRouter();
   const [isAuthorized, setIsAuthorized] = useState(false);
+  const [dashboardRecords, setDashboardRecords] = useState<DashboardOrderRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [period, setPeriod] = useState<PeriodOption>("last-15-days");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+
+  const loadDashboardData = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [orders, historyResponse] = await Promise.all([
+        getOrders(),
+        api.get<ApiHistoricOrder[]>("/api/Historic/HistoricoPedidos"),
+      ]);
+      const statusByOrderId = new Map<string, OrderStatus>(
+        orders.map((order) => [order.id.toLowerCase(), order.status] as const),
+      );
+      const createdEvents = new Map<string, string>();
+
+      for (const event of historyResponse.data) {
+        const orderId = event.orderId.toLowerCase();
+        if (!isOrderCreated(event.event) || createdEvents.has(orderId)) continue;
+        createdEvents.set(orderId, event.creationDate);
+      }
+
+      setDashboardRecords(
+        [...createdEvents.entries()].map(([orderId, createdAt]) => ({
+          createdAt,
+          status: statusByOrderId.get(orderId) ?? null,
+        })),
+      );
+    } catch (error) {
+      setLoadError(
+        getErrorMessage(error, "Não foi possível carregar os indicadores do banco."),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const todayValue = toDateValue(new Date());
   const dateRange = getDateRange(period, startDate, endDate);
-  const chartData = createTimeline(period, dateRange);
+  const chartData = createTimeline(period, dateRange, dashboardRecords);
   const chartTotals = chartData.reduce(
     (totals, bucket) => ({
       pending: totals.pending + bucket.pending,
@@ -378,6 +444,10 @@ export function ManagerDashboard() {
 
     return () => window.cancelAnimationFrame(frame);
   }, [router]);
+
+  useEffect(() => {
+    if (isAuthorized) void loadDashboardData();
+  }, [isAuthorized, loadDashboardData]);
 
   function handleLogout() {
     clearSession();
@@ -421,19 +491,30 @@ export function ManagerDashboard() {
             </p>
           </div>
           <div className="flex w-fit flex-col items-start gap-2 sm:items-end">
-            <select
-              aria-label="Período do dashboard"
-              value={period}
-              onChange={(event) =>
-                setPeriod(event.target.value as PeriodOption)
-              }
-              className="cursor-pointer rounded-full border border-[#e8e2d9] bg-white px-3 py-1.5 text-center text-xs font-medium text-neutral-600 outline-none [text-align-last:center] focus-visible:ring-2 focus-visible:ring-orange"
-            >
-              <option value="last-15-days">Últimos 15 dias</option>
-              <option value="last-month">Último mês</option>
-              <option value="last-year">Último ano</option>
-              <option value="custom">Período personalizado</option>
-            </select>
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Período do dashboard"
+                value={period}
+                onChange={(event) =>
+                  setPeriod(event.target.value as PeriodOption)
+                }
+                className="cursor-pointer rounded-full border border-[#e8e2d9] bg-white px-3 py-1.5 text-center text-xs font-medium text-neutral-600 outline-none [text-align-last:center] focus-visible:ring-2 focus-visible:ring-orange"
+              >
+                <option value="last-15-days">Últimos 15 dias</option>
+                <option value="last-month">Último mês</option>
+                <option value="last-year">Último ano</option>
+                <option value="custom">Período personalizado</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadDashboardData()}
+                disabled={loading}
+                aria-label="Atualizar indicadores"
+                className="flex size-9 items-center justify-center rounded-full border border-[#e8e2d9] bg-white text-neutral-600 hover:bg-orange-soft hover:text-orange disabled:opacity-50"
+              >
+                <RotateCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
+            </div>
 
             {period === "custom" && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#e8e2d9] bg-white p-2">
@@ -464,6 +545,27 @@ export function ManagerDashboard() {
           </div>
         </div>
 
+        {loadError && (
+          <div
+            role="alert"
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void loadDashboardData()}
+              className="font-semibold underline"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        )}
+        {loading && (
+          <p role="status" className="mb-4 text-xs text-neutral-500">
+            Atualizando dados do banco...
+          </p>
+        )}
+
         <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
           {metrics.map((metric) => {
             const Icon = metric.icon;
@@ -486,7 +588,6 @@ export function ManagerDashboard() {
                     <Icon className="size-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="text-[10px] leading-4 text-neutral-500 sm:text-xs">{metric.description}</p>
               </Card>
             );
           })}
