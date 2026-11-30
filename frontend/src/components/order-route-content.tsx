@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { AssignedTaskDetails } from "@/components/assigned-task-details";
 import { CollectionReview } from "@/components/collection-review";
 import { GuidedPicking } from "@/components/guided-picking";
@@ -13,6 +13,7 @@ type Screen = "details" | "picking" | "review";
 
 export function OrderRouteContent({ screen }: { screen: Screen }) {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const taskTypeValue = searchParams.get("tipo");
   const taskType: TaskType | null =
@@ -39,6 +40,12 @@ export function OrderRouteContent({ screen }: { screen: Screen }) {
           return;
         }
 
+        if (screen !== "details" && result.status === "em_verificacao") {
+          setOrder(result);
+          router.replace(`/tarefas-designadas/${result.id}`);
+          return;
+        }
+
         if (screen !== "details") {
           const plan = await getPickingPlan(result);
           if (cancelled) return;
@@ -58,7 +65,7 @@ export function OrderRouteContent({ screen }: { screen: Screen }) {
     return () => {
       cancelled = true;
     };
-  }, [params.id, screen]);
+  }, [params.id, router, screen]);
 
   if (loading) {
     return <p className="flex-1 px-4 py-12 text-center text-sm text-neutral-500">Carregando pedido...</p>;

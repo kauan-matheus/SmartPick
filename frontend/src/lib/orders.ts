@@ -5,6 +5,7 @@ export type OrderStatus =
   | "alerta"
   | "aguardando"
   | "em_progresso"
+  | "em_verificacao"
   | "concluido";
 
 export interface OrderTaskSummary {
@@ -29,6 +30,25 @@ export interface Order {
   heavyItems: OrderTaskSummary[];
   units: number;
   status: OrderStatus;
+  cancellationJustification: string | null;
+}
+
+interface ApiRequest {
+  justification: string;
+  status: number | string;
+  objective: number | string;
+  order: { id: string };
+}
+
+function applyPendingCancellation(order: Order, requests: ApiRequest[]): Order {
+  const request = requests.find((entry) => {
+    const pending = entry.status === 0 || String(entry.status).toUpperCase() === "PENDENTE";
+    const cancellation = entry.objective === 0 || String(entry.objective).toUpperCase() === "CANCELORDER";
+    return pending && cancellation && entry.order?.id?.toLowerCase() === order.id.toLowerCase();
+  });
+  return request
+    ? { ...order, status: "em_verificacao", cancellationJustification: request.justification }
+    : order;
 }
 
 // Formato real que a API devolve
@@ -136,14 +156,16 @@ function toOrder(
     heavyItems,
     units: lightTasks + heavyTasks,
     status,
+    cancellationJustification: null,
   };
 }
 
 export async function getOrders(): Promise<Order[]> {
   // As duas chamadas são independentes, então rodam em paralelo
-  const [ordersRes, productsRes] = await Promise.all([
+  const [ordersRes, productsRes, requestsRes] = await Promise.all([
     api.get<ApiOrder[]>("/api/Order"),
     api.get<ApiProduct[]>("/api/Product"),
+    api.get<ApiRequest[]>("/api/request"),
   ]);
 
   const productsById = new Map<string, ApiProduct>(
@@ -152,15 +174,16 @@ export async function getOrders(): Promise<Order[]> {
 
   return ordersRes.data.flatMap((order) => {
     const mapped = toOrder(order, productsById);
-    return mapped ? [mapped] : [];
+    return mapped ? [applyPendingCancellation(mapped, requestsRes.data)] : [];
   });
 }
 
 export async function getOrderById(id: string): Promise<Order | null> {
-  const [orderRes, tasksRes, productsRes] = await Promise.all([
+  const [orderRes, tasksRes, productsRes, requestsRes] = await Promise.all([
     api.get<ApiOrder>(`/api/Order/${encodeURIComponent(id)}`),
     api.get<ApiTask[]>(`/api/Order/Tarefas/${encodeURIComponent(id)}`),
     api.get<ApiProduct[]>("/api/Product"),
+    api.get<ApiRequest[]>("/api/request"),
   ]);
 
   const productsById = new Map<string, ApiProduct>(
@@ -170,8 +193,9 @@ export async function getOrderById(id: string): Promise<Order | null> {
     ]),
   );
 
-  return toOrder(
+  const order = toOrder(
     { ...orderRes.data, tasks: tasksRes.data },
     productsById,
   );
+  return order ? applyPendingCancellation(order, requestsRes.data) : null;
 }

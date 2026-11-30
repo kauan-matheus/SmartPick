@@ -28,14 +28,17 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
   const router = useRouter();
   const [selectedTaskType, setSelectedTaskType] = useState<TaskType | null>(null);
   const completed = order.status === "concluido";
-  const showAllTasks = completed;
+  const underReview = order.status === "em_verificacao";
+  const showAllTasks = completed || underReview;
   const lightHasPendingTasks = order.lightItems.some((item) => !item.completed);
   const heavyHasPendingTasks = order.heavyItems.some((item) => !item.completed);
-  const statusLabel = completed
-    ? "Concluída"
-    : order.status === "em_progresso"
-      ? "Em progresso"
-      : "Não iniciada";
+  const statusLabel = underReview
+    ? "Em verifica\u00e7\u00e3o"
+    : completed
+      ? "Conclu\u00edda"
+      : order.status === "em_progresso"
+        ? "Em progresso"
+        : "N\u00e3o iniciada";
 
   return (
     <main className="w-full flex-1 px-3 pb-8 pt-4 sm:px-4 sm:pb-10 sm:pt-5 md:px-8 md:pt-8">
@@ -73,13 +76,31 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
         </div>
       </section>
 
+      {underReview && (
+        <Card className="mt-4 gap-2 rounded-2xl border-amber-200 bg-amber-50 p-4 shadow-sm">
+          <div className="flex items-center gap-2 font-semibold text-amber-900">
+            <span className="size-2 rounded-full bg-amber-500" />
+            Pedido em análise
+          </div>
+          <p className="text-sm text-amber-900">
+            A coleta está bloqueada até o gestor analisar a solicitação.
+          </p>
+          <div className="rounded-xl bg-white/80 p-3 text-sm text-neutral-700">
+            <p className="text-xs font-semibold text-neutral-500">Justificativa</p>
+            <p className="mt-1 whitespace-pre-wrap">{order.cancellationJustification}</p>
+          </div>
+        </Card>
+      )}
+
       <section className="mt-5 sm:mt-6" aria-labelledby="task-type-title">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2
             id="task-type-title"
             className="min-w-0 flex-1 text-[clamp(0.9rem,2.8vw,1rem)] font-semibold"
           >
-            {showAllTasks
+            {underReview
+              ? "Pedido em verifica\u00e7\u00e3o"
+              : showAllTasks
               ? "Todas as tarefas do pedido"
               : "Selecione uma tarefa para começar a coleta"}
           </h2>
@@ -100,7 +121,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "light"}
-            disabled={completed || !lightHasPendingTasks}
+            disabled={completed || underReview || !lightHasPendingTasks}
             onClick={() => setSelectedTaskType("light")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "light"
@@ -131,7 +152,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
             type="button"
             variant="outline"
             aria-pressed={selectedTaskType === "heavy"}
-            disabled={completed || !heavyHasPendingTasks}
+            disabled={completed || underReview || !heavyHasPendingTasks}
             onClick={() => setSelectedTaskType("heavy")}
             className={`h-auto min-h-28 flex-col items-start justify-between rounded-2xl p-3 text-left whitespace-normal sm:min-h-32 sm:p-4 ${
               selectedTaskType === "heavy"
@@ -259,7 +280,7 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
 
         <Button
           type="button"
-          disabled={completed || selectedTaskType === null}
+          disabled={completed || underReview || selectedTaskType === null}
           onClick={() =>
             router.push(`/coleta-guiada/${order.id}?tipo=${selectedTaskType}`)
           }
@@ -270,6 +291,8 @@ export function AssignedTaskDetails({ order }: AssignedTaskDetailsProps) {
               <Check className="size-5" />
               Coleta concluída
             </>
+          ) : underReview ? (
+            <span>Pedido em verificacao</span>
           ) : (
             <>
               <ArrowRight className="size-5" />

@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Check,
   History,
+  LoaderCircle,
   MapPin,
   MessageSquareWarning,
   Package,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/collection-session";
 import type { PickingStop, TaskType } from "@/lib/picking";
 import type { Order } from "@/lib/orders";
+import { api } from "@/lib/api";
 import { finishTasks } from "@/lib/tasks";
 import { getErrorMessage } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -33,12 +35,6 @@ interface GuidedPickingProps {
   stops: PickingStop[];
 }
 
-const justifyReasons = [
-  "Item não encontrado",
-  "Item danificado",
-  "Endereço bloqueado",
-];
-
 export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
   const router = useRouter();
 
@@ -47,6 +43,10 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
   );
   const [justified, setJustified] = useState<Record<string, string>>({});
   const [showJustify, setShowJustify] = useState(false);
+  const [showConfirmJustification, setShowConfirmJustification] = useState(false);
+  const [justificationText, setJustificationText] = useState("");
+  const [sendingJustification, setSendingJustification] = useState(false);
+  const [justificationError, setJustificationError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [finishingTask, setFinishingTask] = useState(false);
   const [pendingFinishTaskId, setPendingFinishTaskId] = useState<string | null>(
@@ -177,11 +177,27 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
     }, 650);
   }
 
-  function handleJustify(reason: string) {
-    if (!current || scanStatus !== "idle") return;
-    const nextJustified = { ...justified, [current.id]: reason };
-    setJustified(nextJustified);
-    setShowJustify(false);
+  async function handleJustify() {
+    const justification = justificationText.trim();
+    if (!current || scanStatus !== "idle" || !justification || sendingJustification) return;
+
+    setSendingJustification(true);
+    setJustificationError("");
+    try {
+      await api.post("/api/request", {
+        justification,
+        objective: 0,
+        orderId: order.id,
+      });
+      router.replace(`/tarefas-designadas/${order.id}`);
+    } catch (error) {
+      setShowConfirmJustification(false);
+      setJustificationError(
+        getErrorMessage(error, "Nao foi possivel enviar a justificativa. Tente novamente.")
+      );
+    } finally {
+      setSendingJustification(false);
+    }
   }
 
   function handleAdvance() {
@@ -466,20 +482,28 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
 
             {showJustify && (
               <Card className="gap-2 rounded-2xl p-4 shadow-sm">
-                <h3 className="text-sm font-semibold">
-                  Por que não foi possível coletar?
-                </h3>
-                {justifyReasons.map((reason) => (
-                  <Button
-                    key={reason}
-                    type="button"
-                    variant="outline"
-                    onClick={() => handleJustify(reason)}
-                    className="h-10 justify-start rounded-xl bg-white"
-                  >
-                    {reason}
-                  </Button>
-                ))}
+                <h3 className="text-sm font-semibold">Justificativa</h3>
+                <textarea
+                  value={justificationText}
+                  onChange={(event) => setJustificationText(event.target.value)}
+                  placeholder="Descreva por que a coleta nao pode ser realizada"
+                  rows={3}
+                  maxLength={1000}
+                  disabled={sendingJustification}
+                  className="w-full resize-y rounded-xl border border-[#e8e2d9] bg-white p-3 text-sm outline-none placeholder:text-neutral-400 focus:border-orange focus:ring-2 focus:ring-orange/20"
+                />
+                {justificationError && (
+                  <p role="alert" className="text-sm text-red-700">{justificationError}</p>
+                )}
+                <Button
+                  type="button"
+                  onClick={() => setShowConfirmJustification(true)}
+                  disabled={!justificationText.trim() || sendingJustification}
+                  className="h-10 rounded-xl bg-orange font-semibold text-white hover:bg-orange/90"
+                >
+                  {sendingJustification && <LoaderCircle className="size-4 animate-spin" />}
+                  {sendingJustification ? "Enviando..." : "Enviar justificativa"}
+                </Button>
               </Card>
             )}
           </div>
@@ -555,6 +579,51 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
           </>
         )}
       </div>
+
+      {showConfirmJustification && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/45 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !sendingJustification) {
+              setShowConfirmJustification(false);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-justification-title"
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <h2 id="confirm-justification-title" className="text-lg font-semibold">
+              Tem certeza?
+            </h2>
+            <p className="mt-2 text-sm text-neutral-600">
+              A justificativa será enviada ao gestor como uma solicitação de cancelamento do pedido. A coleta ficará bloqueada enquanto ela estiver em análise.
+            </p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sendingJustification}
+                onClick={() => setShowConfirmJustification(false)}
+                className="h-11 rounded-xl bg-white"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={sendingJustification}
+                onClick={() => void handleJustify()}
+                className="h-11 rounded-xl bg-orange font-semibold text-white hover:bg-orange/90"
+              >
+                {sendingJustification && <LoaderCircle className="size-4 animate-spin" />}
+                {sendingJustification ? "Enviando..." : "Confirmar solicitação"}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
