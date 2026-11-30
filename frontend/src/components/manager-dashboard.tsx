@@ -1,14 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarDays,
-  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Clock3,
+  CircleAlert,
+  CheckCircle2,
+  Gauge,
   LogOut,
+  Minus,
   PackageCheck,
   RotateCw,
   Warehouse,
@@ -27,36 +32,48 @@ const metrics = [
     label: "Pedidos pendentes",
     key: "pending",
     shortLabel: "Pendentes",
-    icon: Clock3,
-    iconClass: "bg-orange-50 text-orange-700",
     barClass: "bg-[#ed8a24]",
   },
   {
     label: "Pedidos concluídos",
     key: "completed",
     shortLabel: "Concluídos",
-    icon: CheckCircle2,
-    iconClass: "bg-emerald-50 text-emerald-700",
     barClass: "bg-[#3caa72]",
   },
   {
     label: "Total de pedidos",
     key: "total",
     shortLabel: "Total recebido",
-    icon: PackageCheck,
-    iconClass: "bg-blue-50 text-blue-700",
     barClass: "bg-[#4386d7]",
   },
 ] satisfies {
   key: "pending" | "completed" | "total";
   label: string;
   shortLabel: string;
-  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
-  iconClass: string;
   barClass: string;
 }[];
 
+const summaryMetricLabels = [
+  "Pedidos concluídos",
+  "Total de pedidos",
+  "Produtividade",
+] as const;
+
 type PeriodOption = "last-15-days" | "last-month" | "last-year" | "custom";
+
+function getComparisonLabel(period: PeriodOption) {
+  if (period === "last-15-days") return "Em relação aos 15 dias anteriores";
+  if (period === "last-month") return "Em relação ao mês anterior";
+  if (period === "last-year") return "Em relação aos 12 meses anteriores";
+  return "Em relação ao período anterior";
+}
+
+const periodOptions: { value: PeriodOption; label: string }[] = [
+  { value: "last-15-days", label: "Últimos 15 dias" },
+  { value: "last-month", label: "Último mês" },
+  { value: "last-year", label: "Último ano" },
+  { value: "custom", label: "Período personalizado" },
+];
 
 interface DateRange {
   start: Date;
@@ -150,6 +167,8 @@ interface ApiHistoricOrder {
 interface DashboardOrderRecord {
   createdAt: string;
   status: OrderStatus | null;
+  finishedAt: string | null;
+  pickupAt: number | null;
 }
 
 function isOrderCreated(value: number | string) {
@@ -157,9 +176,113 @@ function isOrderCreated(value: number | string) {
   return normalized === "0" || normalized === "ORDERCREATED";
 }
 
+function isOrderFinished(value: number | string) {
+  const normalized = String(value).trim().toUpperCase();
+  return normalized === "2" || normalized === "ORDERFINISHED";
+}
+
 function calendarDayNumber(date: Date) {
   return Math.floor(
     Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000,
+  );
+}
+
+function isInRange(value: string, range: DateRange) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return false;
+  const day = calendarDayNumber(date);
+  return (
+    day >= calendarDayNumber(range.start) &&
+    day <= calendarDayNumber(range.end)
+  );
+}
+
+function getPreviousDateRange(range: DateRange | null): DateRange | null {
+  if (!range) return null;
+  const durationInDays =
+    calendarDayNumber(range.end) - calendarDayNumber(range.start) + 1;
+  const end = new Date(range.start);
+  end.setDate(end.getDate() - 1);
+  const start = new Date(end);
+  start.setDate(start.getDate() - durationInDays + 1);
+  return { start, end };
+}
+
+interface PeriodSummary {
+  completed: number;
+  total: number;
+  productivity: number;
+}
+
+function summarizePeriod(
+  records: DashboardOrderRecord[],
+  range: DateRange | null,
+): PeriodSummary {
+  if (!range) return { completed: 0, total: 0, productivity: 0 };
+
+  const createdOrders = records.filter((record) =>
+    isInRange(record.createdAt, range),
+  );
+  const completed = createdOrders.filter(
+    (record) => record.status === "concluido",
+  ).length;
+  const completedInRange = records.filter(
+    (record) =>
+      record.status === "concluido" &&
+      record.finishedAt &&
+      isInRange(record.finishedAt, range),
+  );
+  const completedOnTime = completedInRange.filter(
+    (record) => record.pickupAt !== null && Date.parse(record.finishedAt!) <= record.pickupAt,
+  ).length;
+
+  return {
+    completed,
+    total: createdOrders.length,
+    productivity: completedInRange.length
+      ? (completedOnTime / completedInRange.length) * 100
+      : 0,
+  };
+}
+
+function percentageChange(current: number, previous: number) {
+  if (previous === 0) return current === 0 ? 0 : 100;
+  return Math.round(((current - previous) / Math.abs(previous)) * 100);
+}
+
+function AnimatedMetricValue({ value }: { value: number | string }) {
+  const isPercent = typeof value === "string" && value.endsWith("%");
+  const target = typeof value === "number" ? value : Number(value.replace("%", ""));
+  const [current, setCurrent] = useState(0);
+
+  useEffect(() => {
+    setCurrent(0);
+    if (!Number.isFinite(target) || target <= 0) {
+      setCurrent(Number.isFinite(target) ? target : 0);
+      return;
+    }
+
+    const duration = 800;
+    let startTime: number | null = null;
+    let frame = 0;
+
+    function animate(timestamp: number) {
+      if (startTime === null) startTime = timestamp;
+      const progress = Math.min((timestamp - startTime) / duration, 1);
+      const easedProgress = 1 - Math.pow(1 - progress, 3);
+      setCurrent(Math.round(target * easedProgress));
+      if (progress < 1) frame = requestAnimationFrame(animate);
+    }
+
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+
+  return (
+    <>
+      {current.toLocaleString("pt-BR")}
+      {isPercent ? "%" : ""}
+    </>
   );
 }
 
@@ -240,6 +363,7 @@ function DatePicker({
   maxDate?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const calendarRef = useRef<HTMLDivElement>(null);
   const [visibleMonth, setVisibleMonth] = useState(
     () => parseDate(value) ?? new Date(),
   );
@@ -262,8 +386,21 @@ function DatePicker({
     setVisibleMonth(new Date(year, month + amount, 1));
   }
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (!calendarRef.current?.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [isOpen]);
+
   return (
-    <div className="relative">
+    <div className="relative" ref={calendarRef}>
       <button
         type="button"
         aria-label={`${label}: ${value ? formatDate(value) : "escolher data"}`}
@@ -364,6 +501,8 @@ export function ManagerDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [period, setPeriod] = useState<PeriodOption>("last-15-days");
+  const [periodMenuOpen, setPeriodMenuOpen] = useState(false);
+  const periodMenuRef = useRef<HTMLDivElement>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
@@ -375,22 +514,32 @@ export function ManagerDashboard() {
         getOrders(),
         api.get<ApiHistoricOrder[]>("/api/Historic/HistoricoPedidos"),
       ]);
-      const statusByOrderId = new Map<string, OrderStatus>(
-        orders.map((order) => [order.id.toLowerCase(), order.status] as const),
+      const ordersById = new Map<string, Order>(
+        orders.map((order) => [order.id.toLowerCase(), order] as const),
       );
       const createdEvents = new Map<string, string>();
+      const finishedEvents = new Map<string, string>();
 
       for (const event of historyResponse.data) {
         const orderId = event.orderId.toLowerCase();
-        if (!isOrderCreated(event.event) || createdEvents.has(orderId)) continue;
-        createdEvents.set(orderId, event.creationDate);
+        if (isOrderCreated(event.event) && !createdEvents.has(orderId)) {
+          createdEvents.set(orderId, event.creationDate);
+        }
+        if (isOrderFinished(event.event) && !finishedEvents.has(orderId)) {
+          finishedEvents.set(orderId, event.creationDate);
+        }
       }
 
       setDashboardRecords(
-        [...createdEvents.entries()].map(([orderId, createdAt]) => ({
-          createdAt,
-          status: statusByOrderId.get(orderId) ?? null,
-        })),
+        [...createdEvents.entries()].map(([orderId, createdAt]) => {
+          const order = ordersById.get(orderId);
+          return {
+            createdAt,
+            status: order?.status ?? null,
+            finishedAt: finishedEvents.get(orderId) ?? null,
+            pickupAt: order?.pickupAt ?? null,
+          };
+        }),
       );
     } catch (error) {
       setLoadError(
@@ -404,14 +553,41 @@ export function ManagerDashboard() {
   const todayValue = toDateValue(new Date());
   const dateRange = getDateRange(period, startDate, endDate);
   const chartData = createTimeline(period, dateRange, dashboardRecords);
-  const chartTotals = chartData.reduce(
-    (totals, bucket) => ({
-      pending: totals.pending + bucket.pending,
-      completed: totals.completed + bucket.completed,
-      total: totals.total + bucket.total,
-    }),
-    { pending: 0, completed: 0, total: 0 },
-  );
+  const previousDateRange = getPreviousDateRange(dateRange);
+  const currentSummary = summarizePeriod(dashboardRecords, dateRange);
+  const previousSummary = summarizePeriod(dashboardRecords, previousDateRange);
+  const summaryCards = [
+    {
+      label: summaryMetricLabels[0],
+      value: currentSummary.completed,
+      icon: CheckCircle2,
+      iconClass: "bg-orange text-white",
+                    change: percentageChange(
+        currentSummary.completed,
+        previousSummary.completed,
+      ),
+    },
+    {
+      label: summaryMetricLabels[1],
+      value: currentSummary.total,
+      icon: PackageCheck,
+      iconClass: "bg-neutral-100 text-[#1c1917]",
+                    change: percentageChange(
+        currentSummary.total,
+        previousSummary.total,
+      ),
+    },
+    {
+      label: summaryMetricLabels[2],
+      value: `${Math.round(currentSummary.productivity)}%`,
+      icon: Gauge,
+      iconClass: "bg-neutral-100 text-[#1c1917]",
+                    change: percentageChange(
+        currentSummary.productivity,
+        previousSummary.productivity,
+      ),
+    },
+  ];
   const chartMaximum = Math.max(
     1,
     ...chartData.flatMap((bucket) => [
@@ -448,6 +624,19 @@ export function ManagerDashboard() {
   useEffect(() => {
     if (isAuthorized) void loadDashboardData();
   }, [isAuthorized, loadDashboardData]);
+
+  useEffect(() => {
+    if (!periodMenuOpen) return;
+
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (!periodMenuRef.current?.contains(event.target as Node)) {
+        setPeriodMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [periodMenuOpen]);
 
   function handleLogout() {
     clearSession();
@@ -492,19 +681,46 @@ export function ManagerDashboard() {
           </div>
           <div className="flex w-fit flex-col items-start gap-2 sm:items-end">
             <div className="flex items-center gap-2">
-              <select
-                aria-label="Período do dashboard"
-                value={period}
-                onChange={(event) =>
-                  setPeriod(event.target.value as PeriodOption)
-                }
-                className="cursor-pointer rounded-full border border-[#e8e2d9] bg-white px-3 py-1.5 text-center text-xs font-medium text-neutral-600 outline-none [text-align-last:center] focus-visible:ring-2 focus-visible:ring-orange"
-              >
-                <option value="last-15-days">Últimos 15 dias</option>
-                <option value="last-month">Último mês</option>
-                <option value="last-year">Último ano</option>
-                <option value="custom">Período personalizado</option>
-              </select>
+              <div className="relative" ref={periodMenuRef}>
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={periodMenuOpen}
+                  aria-label="Período do dashboard"
+                  onClick={() => setPeriodMenuOpen((open) => !open)}
+                  className="flex min-h-9 items-center gap-2 rounded-full border border-[#e8e2d9] bg-white px-4 py-1.5 text-xs font-medium text-neutral-600 outline-none transition hover:border-orange/60 focus-visible:ring-2 focus-visible:ring-orange"
+                >
+                  <span>{periodOptions.find((option) => option.value === period)?.label}</span>
+                  <ChevronDown className={`size-3.5 transition-transform ${periodMenuOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+                </button>
+                {periodMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Períodos disponíveis"
+                    className="absolute right-0 top-full z-30 mt-2 min-w-52 rounded-2xl border border-[#e8e2d9] bg-white p-1.5 shadow-lg"
+                  >
+                    {periodOptions.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={period === option.value}
+                        onClick={() => {
+                          setPeriod(option.value);
+                          setPeriodMenuOpen(false);
+                        }}
+                        className={`w-full rounded-xl px-3 py-2 text-left text-xs transition ${
+                          period === option.value
+                            ? "bg-orange-soft font-semibold text-orange"
+                            : "text-neutral-600 hover:bg-[#f7f4ef]"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => void loadDashboardData()}
@@ -566,26 +782,50 @@ export function ManagerDashboard() {
           </p>
         )}
 
-        <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
-          {metrics.map((metric) => {
+        <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {summaryCards.map((metric) => {
+            const TrendIcon =
+              metric.change > 0 ? ArrowUp : metric.change < 0 ? ArrowDown : Minus;
             const Icon = metric.icon;
+            const changeText = `${metric.change > 0 ? "+" : ""}${metric.change}%`;
+            const trendClass =
+              metric.change > 0
+                ? "bg-emerald-50 text-emerald-700"
+                : metric.change < 0
+                  ? "bg-red-50 text-red-700"
+                  : "bg-neutral-100 text-neutral-500";
 
             return (
               <Card
                 key={metric.label}
-                className="gap-2 rounded-2xl border-[#e8e2d9] bg-white p-2.5 shadow-sm sm:gap-4 sm:p-5 lg:p-6"
+                className="min-h-[210px] justify-between gap-5 rounded-[1.5rem] border-0 bg-white px-5 py-5 shadow-sm sm:px-6 sm:py-6"
               >
-                <div className="flex items-start justify-between gap-1 sm:gap-4">
-                  <div className="min-w-0">
-                    <p className="min-h-8 text-[11px] leading-4 font-medium text-neutral-600 sm:min-h-0 sm:text-sm">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex min-w-0 items-center gap-4">
+                    <span className={`flex size-12 shrink-0 items-center justify-center rounded-full sm:size-14 ${metric.iconClass}`}>
+                      <Icon className="size-6 sm:size-7" aria-hidden="true" />
+                    </span>
+                    <h2 className="text-lg font-normal leading-tight text-[#111318] sm:text-xl">
                       {metric.label}
-                    </p>
-                    <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums sm:mt-3 sm:text-4xl">
-                      {chartTotals[metric.key]}
-                    </p>
+                    </h2>
                   </div>
-                  <span className={`hidden size-11 shrink-0 items-center justify-center rounded-xl sm:flex ${metric.iconClass}`}>
-                    <Icon className="size-5" aria-hidden="true" />
+                  <span
+                    title="Indicador calculado para o período selecionado"
+                    className="shrink-0 text-neutral-400"
+                  >
+                    <CircleAlert className="size-6" aria-hidden="true" />
+                  </span>
+                </div>
+                <p className="ml-1 text-4xl font-light tracking-tight tabular-nums text-[#111318] sm:text-5xl lg:text-6xl">
+                  <AnimatedMetricValue value={metric.value} />
+                </p>
+                <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-3">
+                  <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium tabular-nums ${trendClass}`}>
+                    <TrendIcon className="size-4" aria-hidden="true" />
+                    {changeText}
+                  </span>
+                  <span className="text-sm text-neutral-500">
+                    {getComparisonLabel(period)}:
                   </span>
                 </div>
               </Card>
@@ -593,7 +833,7 @@ export function ManagerDashboard() {
           })}
         </div>
 
-        <Card className="gap-0 rounded-2xl border-[#e8e2d9] bg-white p-4 shadow-sm sm:p-6">
+        <Card className="gap-0 rounded-[2rem] border-0 bg-white p-4 shadow-sm sm:p-6 md:p-8">
           <div className="mb-7 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-lg font-semibold">Pedidos por situação</h2>
