@@ -21,7 +21,7 @@ const statusConfig: Record<
     badge: "bg-orange-soft text-orange",
   },
   em_verificacao: {
-    label: "Em verificação",
+    label: "Em an\u00e1lise",
     badge: "bg-amber-100 text-amber-800",
   },
   cancelado: {
@@ -73,7 +73,7 @@ export function OrderCard({ order }: OrderCardProps) {
           href={`/tarefas-designadas/${order.id}`}
           className="flex items-center gap-1 font-semibold text-orange hover:underline"
         >
-          {order.status === "em_verificacao" ? "Ver análise" : "Ver pedido"}
+          Ver pedido
           <ArrowRight className="size-4" />
         </Link>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { api } from "@/lib/api";
 import {
   getCollectionReviewStorageKey,
   subscribeToCollectionReview,
@@ -30,6 +31,12 @@ interface CollectionReviewProps {
 }
 
 const taskTypes: TaskType[] = ["light", "heavy"];
+
+interface ApiHistoricTask {
+  event: number | string;
+  creationDate: string;
+  taskId: string;
+}
 
 function getServerSnapshot() {
   return "";
@@ -117,22 +124,84 @@ function parseReviewData(
 
 export function CollectionReview({ order, taskType, stopsByType }: CollectionReviewProps) {
   const router = useRouter();
-  const stops = stopsByType[taskType];
   const storageKey = getCollectionReviewStorageKey(order.id, taskType);
   const otherTaskType = taskType === "light" ? "heavy" : "light";
+  const allGroupsCompleted = taskTypes.every((type) =>
+    stopsByType[type].length === 0 || stopsByType[type].every((stop) => stop.completed)
+  );
+  const [taskHistory, setTaskHistory] = useState<ApiHistoricTask[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api.get<ApiHistoricTask[]>("/api/Historic/HistoricoTarefas")
+      .then(({ data }) => {
+        if (!cancelled) setTaskHistory(data);
+      })
+      .catch(() => {
+        if (!cancelled) setTaskHistory([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const visibleTaskTypes = useMemo(() => {
+    const groups = allGroupsCompleted
+      ? taskTypes.filter((type) => stopsByType[type].length > 0)
+      : [taskType];
+    if (groups.length < 2) return groups;
+
+    const finishedAtByTaskId = new Map<string, number>();
+    for (const event of taskHistory) {
+      const isFinished = String(event.event).trim().toUpperCase() === "TASKFINISHED" || String(event.event) === "4";
+      if (!isFinished) continue;
+      const finishedAt = Date.parse(event.creationDate);
+      if (!Number.isFinite(finishedAt)) continue;
+      const taskId = event.taskId.toLowerCase();
+      const previous = finishedAtByTaskId.get(taskId);
+      if (previous === undefined || finishedAt > previous) {
+        finishedAtByTaskId.set(taskId, finishedAt);
+      }
+    }
+
+    const groupFinishedAt = (type: TaskType) => {
+      const taskTimes = stopsByType[type]
+        .map((stop) => finishedAtByTaskId.get(stop.id.toLowerCase()))
+        .filter((time): time is number => time !== undefined);
+      return taskTimes.length === stopsByType[type].length
+        ? Math.max(...taskTimes)
+        : null;
+    };
+
+    return [...groups].sort((first, second) => {
+      const firstTime = groupFinishedAt(first);
+      const secondTime = groupFinishedAt(second);
+      if (firstTime === null && secondTime === null) return 0;
+      if (firstTime === null) return 1;
+      if (secondTime === null) return -1;
+      return firstTime - secondTime;
+    });
+  }, [allGroupsCompleted, stopsByType, taskHistory, taskType]);
   const otherStorageKey = getCollectionReviewStorageKey(
     order.id,
     otherTaskType
   );
-  const emptyReviewData: CollectionReviewData = {
-    collected: stops.map((stop) => (stop.completed ? stop.quantity : 0)),
-    justified: {},
-  };
-  const reviewSnapshot = useSyncExternalStore(
+  const reviewSnapshotsValue = useSyncExternalStore(
     subscribeToCollectionReview,
-    () => sessionStorage.getItem(storageKey) ?? "",
+    () => JSON.stringify(Object.fromEntries(
+      taskTypes.map((type) => [
+        type,
+        sessionStorage.getItem(getCollectionReviewStorageKey(order.id, type)) ?? "",
+      ]),
+    )),
     getServerSnapshot
   );
+  const reviewSnapshots: Partial<Record<TaskType, string>> = (() => {
+    try {
+      return JSON.parse(reviewSnapshotsValue || "{}") as Partial<Record<TaskType, string>>;
+    } catch {
+      return {};
+    }
+  })();
   const completedTypesSnapshot = useSyncExternalStore(
     subscribeToCollectionReview,
     () =>
@@ -151,22 +220,27 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
         .join(","),
     getServerSnapshot
   );
-  const reviewData =
-    parseReviewData(reviewSnapshot, stops) ?? emptyReviewData;
   const completedTaskTypes = completedTypesSnapshot
     ? (completedTypesSnapshot.split(",") as TaskType[])
     : [];
-  const collectedUnits = reviewData.collected.reduce(
-    (sum, quantity) => sum + quantity,
-    0
-  );
-  const missingUnits = stops.reduce(
-    (sum, stop, index) =>
-      sum +
-      (reviewData.justified[stop.id]
-        ? Math.max(0, stop.quantity - reviewData.collected[index])
-        : 0),
-    0
+  const reviewRows = visibleTaskTypes.flatMap((type) => {
+    const groupStops = stopsByType[type];
+    const savedReview = parseReviewData(reviewSnapshots[type] ?? "", groupStops);
+    const groupReview = savedReview ?? {
+      collected: groupStops.map((stop) => (stop.completed ? stop.quantity : 0)),
+      justified: {},
+    };
+    return groupStops.map((stop, index) => ({
+      stop,
+      taskType: type,
+      collected: groupReview.collected[index] ?? 0,
+      justified: groupReview.justified[stop.id],
+    }));
+  });
+  const collectedUnits = reviewRows.reduce((sum, row) => sum + row.collected, 0);
+  const missingUnits = reviewRows.reduce(
+    (sum, row) => sum + (row.justified ? Math.max(0, row.stop.quantity - row.collected) : 0),
+    0,
   );
   const bestRouteSeconds = parseRouteTime(stopsByType.bestTime);
   const randomRouteSeconds = parseRouteTime(stopsByType.randomTime);
@@ -195,7 +269,9 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
           <div>
             <h1 className="text-xl font-semibold md:text-2xl">Revisar coleta</h1>
             <p className="mt-1 text-sm text-neutral-500">
-              {"Hist\u00f3rico coletado \u00b7 Grupo de tarefas "}{taskType === "heavy" ? "Pesadas" : "Leves"}
+              {allGroupsCompleted && visibleTaskTypes.length > 1
+                ? "Hist\u00f3rico coletado \u00b7 Grupos de tarefas Leves e Pesadas"
+                : `Hist\u00f3rico coletado \u00b7 Grupo de tarefas ${taskType === "heavy" ? "Pesadas" : "Leves"}`}
             </p>
           </div>
         </div>
@@ -234,18 +310,6 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
         </Card>
       )}
 
-      {taskType === "heavy" && (
-        <div
-          role="note"
-          className="mt-4 flex items-center gap-3 rounded-xl border border-orange/30 bg-orange-soft p-3 text-sm text-warn-fg"
-        >
-          <CircleAlert className="size-5 shrink-0 text-orange" />
-          <p>
-            Lembre-se que após o uso é necessário guardar o maquinário.
-          </p>
-        </div>
-      )}
-
       {missingUnits > 0 && (
         <div
           role="alert"
@@ -275,9 +339,7 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
         </div>
 
         <Card className="gap-0 divide-y rounded-2xl shadow-sm">
-          {stops.map((stop, index) => {
-            const collected = reviewData.collected[index] ?? 0;
-            const justified = reviewData.justified[stop.id];
+          {reviewRows.map(({ stop, taskType: rowTaskType, collected, justified }) => {
             const complete = collected >= stop.quantity;
 
             return (
@@ -287,6 +349,11 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
               >
                 <span className="text-lg font-bold">{stop.address}</span>
                 <div className="min-w-0">
+                  {visibleTaskTypes.length > 1 && (
+                    <p className="mb-0.5 text-xs text-neutral-500">
+                      Grupo de tarefas {rowTaskType === "heavy" ? "Pesadas" : "Leves"}
+                    </p>
+                  )}
                   <p className="font-semibold">{stop.name}</p>
                   <p className="mt-0.5 text-xs text-neutral-500">
                     {stop.detail}
@@ -331,7 +398,7 @@ export function CollectionReview({ order, taskType, stopsByType }: CollectionRev
       />
 
       <div className="sticky bottom-0 -mx-4 mt-auto border-t border-[#e8e2d9] bg-[#faf8f5]/95 px-4 pb-4 pt-3 backdrop-blur md:-mx-8 md:px-8">
-        {stopsByType[otherTaskType].length > 0 && (
+        {!allGroupsCompleted && stopsByType[otherTaskType].length > 0 && (
           <Button
             type="button"
             variant="outline"

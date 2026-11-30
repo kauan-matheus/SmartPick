@@ -10,7 +10,7 @@ import { getErrorMessage } from "@/lib/auth";
 import { getOrders, type Order } from "@/lib/orders";
 import { cn } from "@/lib/utils";
 
-type Filter = "todos" | "abertos" | "alerta" | "concluidos" | "cancelados";
+type Filter = "todos" | "abertos" | "alerta" | "analise" | "concluidos" | "cancelados";
 type SortOrder =
   | "priority"
   | "completion"
@@ -40,9 +40,11 @@ function matchesFilter(order: Order, filter: Filter) {
     case "todos":
       return true;
     case "abertos":
-      return order.status !== "concluido" && order.status !== "cancelado";
+      return order.status !== "concluido" && order.status !== "cancelado" && order.status !== "em_verificacao";
     case "alerta":
       return order.status === "alerta";
+    case "analise":
+      return order.status === "em_verificacao";
     case "concluidos":
       return order.status === "concluido";
     case "cancelados":
@@ -94,6 +96,7 @@ export function OrdersScreen() {
       key: "alerta",
       label: `Com alerta · ${orders.filter((o) => matchesFilter(o, "alerta")).length}`,
     },
+    { key: "analise", label: `Em an\u00e1lise · ${orders.filter((o) => matchesFilter(o, "analise")).length}` },
     { key: "concluidos", label: "Concluídos" },
     { key: "cancelados", label: "Cancelados" },
   ];
@@ -127,6 +130,8 @@ export function OrdersScreen() {
       ? "pedidos"
       : filter === "concluidos"
         ? "pedidos conclu\u00eddos"
+        : filter === "analise"
+          ? "pedidos em an\u00e1lise"
         : filter === "cancelados"
           ? "pedidos cancelados"
           : "pedidos em aberto";

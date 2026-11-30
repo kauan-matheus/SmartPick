@@ -68,7 +68,7 @@ export function OrderRouteContent({ screen }: { screen: Screen }) {
     return () => {
       cancelled = true;
     };
-  }, [params.id, router, screen]);
+  }, [params.id, router, screen, taskType]);
 
   if (loading) {
     return <p className="flex-1 px-4 py-12 text-center text-sm text-neutral-500">Carregando pedido...</p>;
@@ -87,6 +87,7 @@ export function OrderRouteContent({ screen }: { screen: Screen }) {
   if (screen === "picking") {
     return (
       <GuidedPicking
+        key={taskType!}
         order={order}
         taskType={taskType!}
         stops={pickingPlan![taskType!]}

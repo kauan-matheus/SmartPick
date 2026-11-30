@@ -85,6 +85,9 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
   const currentIndex = stops.findIndex((_, index) => !isDone(index));
   const finished = currentIndex === -1;
   const current = finished ? null : stops[currentIndex];
+  const otherTaskType = taskType === "light" ? "heavy" : "light";
+  const otherGroupHasPendingTasks = (otherTaskType === "light" ? order.lightItems : order.heavyItems)
+    .some((item) => !item.completed);
 
   const totalUnits = stops.reduce((sum, stop) => sum + stop.quantity, 0);
   const collectedUnits = collected.reduce((sum, value) => sum + value, 0);
@@ -103,6 +106,10 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
       finishError ||
       scanStatus !== "idle"
     ) return;
+    if (otherGroupHasPendingTasks) {
+      router.replace(`/coleta-guiada/${order.id}?tipo=${otherTaskType}`);
+      return;
+    }
     const reviewData: CollectionReviewData = { collected, justified };
     sessionStorage.setItem(reviewStorageKey, JSON.stringify(reviewData));
     notifyCollectionReviewUpdated();
@@ -114,6 +121,8 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
     finished,
     justified,
     order.id,
+    otherGroupHasPendingTasks,
+    otherTaskType,
     pendingFinishTaskId,
     reviewStorageKey,
     router,
@@ -202,6 +211,10 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
   function handleAdvance() {
     if (scanStatus !== "task-completed" || finishError) return;
     if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    if (finished && otherGroupHasPendingTasks) {
+      router.replace(`/coleta-guiada/${order.id}?tipo=${otherTaskType}`);
+      return;
+    }
     setScanStatus("idle");
     setScanFeedback(null);
   }
@@ -545,11 +558,13 @@ export function GuidedPicking({ order, taskType, stops }: GuidedPickingProps) {
           <Button
             type="button"
             onClick={handleAdvance}
-            disabled={Boolean(finishError)}
+            disabled={Boolean(finishError) || finishingTask || Boolean(pendingFinishTaskId)}
             className="h-12 w-full rounded-xl bg-orange text-base font-semibold text-white hover:bg-orange/90"
           >
-            <ArrowRight className="size-5" />
-            {"Avan\u00e7ar"}
+            {finishingTask || pendingFinishTaskId
+              ? <LoaderCircle className="size-5 animate-spin" />
+              : <ArrowRight className="size-5" />}
+            {finishingTask || pendingFinishTaskId ? "Salvando tarefa..." : "Avan\u00e7ar"}
           </Button>
         ) : !finished && (
           <>

@@ -20,9 +20,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import Image from "next/image";
 import { api } from "@/lib/api";
 import { getErrorMessage } from "@/lib/auth";
 import { getOrders, type Order } from "@/lib/orders";
+import { getPickingPlan, type PickingPlan, type TaskType } from "@/lib/picking";
 
 interface ApiProduct {
   id: string;
@@ -49,6 +51,12 @@ interface OrderTaskForm {
 
 type SortBy = "pickup-asc" | "pickup-desc" | "category" | "recipient";
 
+interface RouteDetailsState {
+  order: Order;
+  taskType: TaskType;
+  plan: PickingPlan | null;
+}
+
 const emptyOrderForm = {
   description: "",
   destinatario: "",
@@ -66,7 +74,7 @@ function getStatusLabel(status: Order["status"]) {
     case "em_progresso":
       return "Em progresso";
     case "em_verificacao":
-      return "Em verifica\u00e7\u00e3o";
+      return "Em an\u00e1lise";
     case "cancelado":
       return "Cancelado";
     case "alerta":
@@ -99,6 +107,21 @@ function formatDateTime(value: number) {
     dateStyle: "short",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function parseRouteTime(value: string) {
+  const parts = value.trim().split(":").map(Number);
+  if (parts.length < 1 || parts.length > 3 || parts.some((part) => !Number.isFinite(part))) return null;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0];
+}
+
+function formatRouteTime(seconds: number) {
+  const wholeSeconds = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(wholeSeconds / 60);
+  const remainingSeconds = wholeSeconds % 60;
+  return minutes === 0 ? `${remainingSeconds} s` : `${minutes} min ${remainingSeconds} s`;
 }
 
 function Modal({
@@ -153,6 +176,9 @@ export function ManagerOrdersScreen() {
   const [sortBy, setSortBy] = useState<SortBy>("pickup-asc");
   const [createOpen, setCreateOpen] = useState(false);
   const [viewOrder, setViewOrder] = useState<Order | null>(null);
+  const [routeDetails, setRouteDetails] = useState<RouteDetailsState | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState("");
   const [deleteOrder, setDeleteOrder] = useState<Order | null>(null);
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
@@ -312,7 +338,27 @@ export function ManagerOrdersScreen() {
     setTaskForms((current) => current.filter((_, taskIndex) => taskIndex !== index));
   }
 
+  async function openRouteDetails(order: Order, taskType: TaskType) {
+    setRouteDetails({ order, taskType, plan: null });
+    setRouteLoading(true);
+    setRouteError("");
+    try {
+      const plan = await getPickingPlan(order);
+      setRouteDetails({ order, taskType, plan });
+    } catch (error) {
+      setRouteError(getErrorMessage(error, "Não foi possível carregar os detalhes da rota."));
+    } finally {
+      setRouteLoading(false);
+    }
+  }
+
   const selectedProducts = taskForms.map((task) => task.productId).filter(Boolean);
+  const routeStops = routeDetails?.plan?.[routeDetails.taskType] ?? [];
+  const routeBestSeconds = routeDetails?.plan ? parseRouteTime(routeDetails.plan.bestTime) : null;
+  const routeRandomSeconds = routeDetails?.plan ? parseRouteTime(routeDetails.plan.randomTime) : null;
+  const routeTimeDifference = routeBestSeconds !== null && routeRandomSeconds !== null
+    ? routeRandomSeconds - routeBestSeconds
+    : null;
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8">
@@ -538,8 +584,8 @@ export function ManagerOrdersScreen() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               {[
-                { title: "Tarefas leves", items: viewOrder.lightItems },
-                { title: "Tarefas pesadas", items: viewOrder.heavyItems },
+                { title: "Tarefas leves", taskType: "light" as const, items: viewOrder.lightItems },
+                { title: "Tarefas pesadas", taskType: "heavy" as const, items: viewOrder.heavyItems },
               ].map((group) => (
                 <Card key={group.title} className="gap-0 rounded-2xl p-4 shadow-none">
                   <h3 className="font-semibold">{group.title}</h3>
@@ -565,11 +611,116 @@ export function ManagerOrdersScreen() {
                       ))}
                     </ul>
                   )}
+                  {group.items.length > 0 && group.items.every((item) => item.completed) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void openRouteDetails(viewOrder, group.taskType)}
+                      disabled={routeLoading}
+                      className="mt-4 w-full rounded-xl border-orange/30 bg-orange-soft text-orange hover:bg-orange/15 hover:text-orange"
+                    >
+                      <Eye className="size-4" /> Ver detalhes da rota
+                    </Button>
+                  )}
                 </Card>
               ))}
             </div>
             <div className="flex justify-end border-t border-[#e8e2d9] pt-4">
               <Button type="button" onClick={() => setViewOrder(null)} className="h-11 rounded-xl bg-orange px-5 text-white hover:bg-orange/90">Fechar</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {routeDetails && (
+        <Modal title="Ver detalhes da rota" onClose={() => !routeLoading && setRouteDetails(null)}>
+          <div className="space-y-4">
+            <div>
+              <p className="break-all text-sm font-semibold">Pedido #{routeDetails.order.id}</p>
+              <p className="mt-1 text-sm text-neutral-500">
+                Rota de tarefas {routeDetails.taskType === "light" ? "leves" : "pesadas"}
+              </p>
+            </div>
+
+            {routeLoading ? (
+              <p className="flex items-center justify-center gap-2 py-8 text-sm text-neutral-500">
+                <LoaderCircle className="size-4 animate-spin" /> Carregando rota...
+              </p>
+            ) : routeError ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                <p role="alert">{routeError}</p>
+                <Button type="button" variant="outline" onClick={() => void openRouteDetails(routeDetails.order, routeDetails.taskType)} className="mt-3 rounded-xl bg-white">
+                  Tentar novamente
+                </Button>
+              </div>
+            ) : (
+              <>
+                {routeBestSeconds !== null && routeRandomSeconds !== null && (
+                  <Card className="gap-3 rounded-2xl p-4 shadow-none">
+                    <h3 className="font-semibold">Comparação dos tempos da rota</h3>
+                    <p className="text-xs text-neutral-500">Estimativa da rota completa, somando os grupos leves e pesados.</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-xl bg-emerald-50 p-3">
+                        <p className="text-xs text-emerald-800">Concluído em</p>
+                        <p className="mt-1 font-semibold text-emerald-900">{formatRouteTime(routeBestSeconds)}</p>
+                      </div>
+                      <div className="rounded-xl bg-[#f3efe9] p-3">
+                        <p className="text-xs text-neutral-600">Previsto sem sequência</p>
+                        <p className="mt-1 font-semibold text-neutral-900">{formatRouteTime(routeRandomSeconds)}</p>
+                      </div>
+                    </div>
+                    {routeTimeDifference !== null && (
+                      <p className="text-sm text-neutral-600">
+                        {routeTimeDifference > 0
+                          ? `A melhor rota economiza ${formatRouteTime(routeTimeDifference)} em relação à rota aleatória.`
+                          : routeTimeDifference < 0
+                            ? `A melhor rota leva ${formatRouteTime(Math.abs(routeTimeDifference))} a mais que a rota aleatória.`
+                            : "As duas estimativas de tempo são iguais."}
+                      </p>
+                    )}
+                  </Card>
+                )}
+
+                <Card className="gap-0 rounded-2xl p-4 shadow-none">
+                  <h3 className="font-semibold">Tarefas na ordem da rota</h3>
+                  {routeStops.length === 0 ? (
+                    <p className="mt-3 text-sm text-neutral-500">Nenhuma tarefa neste grupo.</p>
+                  ) : (
+                    <ol className="mt-2 divide-y">
+                      {routeStops.map((stop, index) => {
+                        const finisherId = finishersByTaskId[stop.id.toLowerCase()];
+                        const finisherName = finisherId ? usersById[finisherId] : null;
+                        return (
+                          <li key={stop.id} className="flex items-start justify-between gap-3 py-3 text-sm">
+                            <div className="flex min-w-0 gap-3">
+                              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-orange-soft text-xs font-semibold text-orange">{index + 1}</span>
+                              <div className="min-w-0">
+                                <p className="break-words font-medium">{stop.name}</p>
+                                <p className="mt-0.5 text-xs text-neutral-500">Endereço: {stop.address}</p>
+                                {stop.detail && <p className="mt-0.5 text-xs text-neutral-500">{stop.detail}</p>}
+                                {stop.completed && <p className="mt-1 text-xs text-emerald-700">Concluída</p>}
+                                {stop.completed && <p className="mt-0.5 text-xs text-neutral-500">Responsável: {finisherName ?? "Funcionário não identificado"}</p>}
+                              </div>
+                            </div>
+                            <span className="shrink-0 font-semibold">{stop.quantity} un.</span>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </Card>
+
+                <Image
+                  src="/metric-validated.svg"
+                  alt="Métrica validada: um metro equivale a 0,07 minuto, aproximadamente 4,2 segundos"
+                  width={1536}
+                  height={900}
+                  className="mx-auto h-auto w-[45%] max-w-xs rounded-2xl"
+                />
+              </>
+            )}
+            <div className="flex justify-end border-t border-[#e8e2d9] pt-4">
+              <Button type="button" onClick={() => setRouteDetails(null)} disabled={routeLoading} className="h-11 rounded-xl bg-orange px-5 text-white hover:bg-orange/90">Fechar</Button>
             </div>
           </div>
         </Modal>
