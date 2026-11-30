@@ -53,7 +53,7 @@ type SortBy = "pickup-asc" | "pickup-desc" | "category" | "recipient";
 
 interface RouteDetailsState {
   order: Order;
-  taskType: TaskType;
+  taskTypes: TaskType[];
   plan: PickingPlan | null;
 }
 
@@ -338,13 +338,13 @@ export function ManagerOrdersScreen() {
     setTaskForms((current) => current.filter((_, taskIndex) => taskIndex !== index));
   }
 
-  async function openRouteDetails(order: Order, taskType: TaskType) {
-    setRouteDetails({ order, taskType, plan: null });
+  async function openRouteDetails(order: Order, taskTypes: TaskType[]) {
+    setRouteDetails({ order, taskTypes, plan: null });
     setRouteLoading(true);
     setRouteError("");
     try {
       const plan = await getPickingPlan(order);
-      setRouteDetails({ order, taskType, plan });
+      setRouteDetails({ order, taskTypes, plan });
     } catch (error) {
       setRouteError(getErrorMessage(error, "Não foi possível carregar os detalhes da rota."));
     } finally {
@@ -353,7 +353,19 @@ export function ManagerOrdersScreen() {
   }
 
   const selectedProducts = taskForms.map((task) => task.productId).filter(Boolean);
-  const routeStops = routeDetails?.plan?.[routeDetails.taskType] ?? [];
+  const completedRouteTaskTypes: TaskType[] = viewOrder
+    ? [
+        ...(viewOrder.lightItems.length > 0 && viewOrder.lightItems.every((item) => item.completed) ? ["light" as const] : []),
+        ...(viewOrder.heavyItems.length > 0 && viewOrder.heavyItems.every((item) => item.completed) ? ["heavy" as const] : []),
+      ]
+    : [];
+  const routeGroups = routeDetails?.plan
+    ? routeDetails.taskTypes.map((taskType) => ({
+        taskType,
+        title: taskType === "light" ? "Tarefas leves" : "Tarefas pesadas",
+        stops: routeDetails.plan![taskType],
+      }))
+    : [];
   const routeBestSeconds = routeDetails?.plan ? parseRouteTime(routeDetails.plan.bestTime) : null;
   const routeRandomSeconds = routeDetails?.plan ? parseRouteTime(routeDetails.plan.randomTime) : null;
   const routeTimeDifference = routeBestSeconds !== null && routeRandomSeconds !== null
@@ -611,22 +623,22 @@ export function ManagerOrdersScreen() {
                       ))}
                     </ul>
                   )}
-                  {group.items.length > 0 && group.items.every((item) => item.completed) && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void openRouteDetails(viewOrder, group.taskType)}
-                      disabled={routeLoading}
-                      className="mt-4 w-full rounded-xl border-orange/30 bg-orange-soft text-orange hover:bg-orange/15 hover:text-orange"
-                    >
-                      <Eye className="size-4" /> Ver detalhes da rota
-                    </Button>
-                  )}
                 </Card>
               ))}
             </div>
-            <div className="flex justify-end border-t border-[#e8e2d9] pt-4">
-              <Button type="button" onClick={() => setViewOrder(null)} className="h-11 rounded-xl bg-orange px-5 text-white hover:bg-orange/90">Fechar</Button>
+            <div className="flex justify-between gap-2 border-t border-[#e8e2d9] pt-4">
+              {completedRouteTaskTypes.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void openRouteDetails(viewOrder, completedRouteTaskTypes)}
+                  disabled={routeLoading}
+                  className="h-11 rounded-xl border-orange/30 bg-orange-soft text-orange hover:bg-orange/15 hover:text-orange"
+                >
+                  <Eye className="size-4" /> Ver detalhes da rota
+                </Button>
+              )}
+              <Button type="button" onClick={() => setViewOrder(null)} className="ml-auto h-11 rounded-xl bg-orange px-5 text-white hover:bg-orange/90">Fechar</Button>
             </div>
           </div>
         </Modal>
@@ -638,7 +650,7 @@ export function ManagerOrdersScreen() {
             <div>
               <p className="break-all text-sm font-semibold">Pedido #{routeDetails.order.id}</p>
               <p className="mt-1 text-sm text-neutral-500">
-                Rota de tarefas {routeDetails.taskType === "light" ? "leves" : "pesadas"}
+                Rota de tarefas {routeDetails.taskTypes.map((type) => type === "light" ? "leves" : "pesadas").join(" e ")}
               </p>
             </div>
 
@@ -649,7 +661,7 @@ export function ManagerOrdersScreen() {
             ) : routeError ? (
               <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                 <p role="alert">{routeError}</p>
-                <Button type="button" variant="outline" onClick={() => void openRouteDetails(routeDetails.order, routeDetails.taskType)} className="mt-3 rounded-xl bg-white">
+                <Button type="button" variant="outline" onClick={() => void openRouteDetails(routeDetails.order, routeDetails.taskTypes)} className="mt-3 rounded-xl bg-white">
                   Tentar novamente
                 </Button>
               </div>
@@ -681,34 +693,36 @@ export function ManagerOrdersScreen() {
                   </Card>
                 )}
 
-                <Card className="gap-0 rounded-2xl p-4 shadow-none">
-                  <h3 className="font-semibold">Tarefas na ordem da rota</h3>
-                  {routeStops.length === 0 ? (
-                    <p className="mt-3 text-sm text-neutral-500">Nenhuma tarefa neste grupo.</p>
-                  ) : (
-                    <ol className="mt-2 divide-y">
-                      {routeStops.map((stop, index) => {
-                        const finisherId = finishersByTaskId[stop.id.toLowerCase()];
-                        const finisherName = finisherId ? usersById[finisherId] : null;
-                        return (
-                          <li key={stop.id} className="flex items-start justify-between gap-3 py-3 text-sm">
-                            <div className="flex min-w-0 gap-3">
-                              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-orange-soft text-xs font-semibold text-orange">{index + 1}</span>
-                              <div className="min-w-0">
-                                <p className="break-words font-medium">{stop.name}</p>
-                                <p className="mt-0.5 text-xs text-neutral-500">Endereço: {stop.address}</p>
-                                {stop.detail && <p className="mt-0.5 text-xs text-neutral-500">{stop.detail}</p>}
-                                {stop.completed && <p className="mt-1 text-xs text-emerald-700">Concluída</p>}
-                                {stop.completed && <p className="mt-0.5 text-xs text-neutral-500">Responsável: {finisherName ?? "Funcionário não identificado"}</p>}
+                                {routeGroups.map((group) => (
+                  <Card key={group.taskType} className="gap-0 rounded-2xl p-4 shadow-none">
+                    <h3 className="font-semibold">{group.title} na ordem da rota</h3>
+                    {group.stops.length === 0 ? (
+                      <p className="mt-3 text-sm text-neutral-500">Nenhuma tarefa neste grupo.</p>
+                    ) : (
+                      <ol className="mt-2 divide-y">
+                        {group.stops.map((stop, index) => {
+                          const finisherId = finishersByTaskId[stop.id.toLowerCase()];
+                          const finisherName = finisherId ? usersById[finisherId] : null;
+                          return (
+                            <li key={stop.id} className="flex items-start justify-between gap-3 py-3 text-sm">
+                              <div className="flex min-w-0 gap-3">
+                                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-orange-soft text-xs font-semibold text-orange">{index + 1}</span>
+                                <div className="min-w-0">
+                                  <p className="break-words font-medium">{stop.name}</p>
+                                  <p className="mt-0.5 text-xs text-neutral-500">{"Endere\u00e7o: "}{stop.address}</p>
+                                  {stop.detail && <p className="mt-0.5 text-xs text-neutral-500">{stop.detail}</p>}
+                                  {stop.completed && <p className="mt-1 text-xs text-emerald-700">{"Conclu\u00edda"}</p>}
+                                  {stop.completed && <p className="mt-0.5 text-xs text-neutral-500">{"Respons\u00e1vel: "}{finisherName ?? "Funcion\u00e1rio n\u00e3o identificado"}</p>}
+                                </div>
                               </div>
-                            </div>
-                            <span className="shrink-0 font-semibold">{stop.quantity} un.</span>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
-                </Card>
+                              <span className="shrink-0 font-semibold">{stop.quantity} un.</span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                  </Card>
+                ))}
 
                 <Image
                   src="/metric-validated.svg"

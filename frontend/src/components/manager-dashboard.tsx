@@ -658,6 +658,12 @@ export function ManagerDashboard() {
       <main className="min-h-dvh min-w-0 flex-1 bg-[#faf8f5] text-[#1c1917]">
       <header className="sticky top-0 z-20 border-b border-[#e8e2d9] bg-[#faf8f5]">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 md:px-8">
+          <div className="flex items-center gap-2 font-semibold md:hidden">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-orange-soft text-orange">
+              <Warehouse className="size-4" aria-hidden="true" />
+            </span>
+            SmartPick
+          </div>
           <button
             type="button"
             onClick={handleLogout}
