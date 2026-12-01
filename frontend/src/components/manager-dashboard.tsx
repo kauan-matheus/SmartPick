@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -11,7 +12,8 @@ import {
   ChevronRight,
   CircleAlert,
   CheckCircle2,
-  Gauge,
+  Clock3,
+  Download,
   LogOut,
   Minus,
   PackageCheck,
@@ -53,23 +55,20 @@ const metrics = [
   barClass: string;
 }[];
 
-const summaryMetricLabels = [
-  "Pedidos concluídos",
-  "Total de pedidos",
-  "Produtividade",
-] as const;
-
-type PeriodOption = "last-15-days" | "last-month" | "last-year" | "custom";
-
-function getComparisonLabel(period: PeriodOption) {
-  if (period === "last-15-days") return "Em relação aos 15 dias anteriores";
-  if (period === "last-month") return "Em relação ao mês anterior";
-  if (period === "last-year") return "Em relação aos 12 meses anteriores";
-  return "Em relação ao período anterior";
-}
+type PeriodOption =
+  | "last-7-days"
+  | "last-15-days"
+  | "last-30-days"
+  | "current-month"
+  | "last-month"
+  | "last-year"
+  | "custom";
 
 const periodOptions: { value: PeriodOption; label: string }[] = [
+  { value: "last-7-days", label: "Últimos 7 dias" },
   { value: "last-15-days", label: "Últimos 15 dias" },
+  { value: "last-30-days", label: "Últimos 30 dias" },
+  { value: "current-month", label: "Mês atual" },
   { value: "last-month", label: "Último mês" },
   { value: "last-year", label: "Último ano" },
   { value: "custom", label: "Período personalizado" },
@@ -81,7 +80,8 @@ interface DateRange {
 }
 
 interface TimelineBucket {
-  date: Date;
+  start: Date;
+  end: Date;
   label: string;
   pending: number;
   completed: number;
@@ -151,6 +151,17 @@ function getDateRange(
     start.setDate(start.getDate() - 14);
     return { start, end: today };
   }
+  if (period === "last-7-days" || period === "last-30-days") {
+    const start = new Date(today);
+    start.setDate(start.getDate() - (period === "last-7-days" ? 6 : 29));
+    return { start, end: today };
+  }
+  if (period === "current-month") {
+    return {
+      start: new Date(today.getFullYear(), today.getMonth(), 1, 12),
+      end: today,
+    };
+  }
 
   return {
     start: subtractMonths(today, period === "last-month" ? 1 : 12),
@@ -167,7 +178,6 @@ interface ApiHistoricOrder {
 interface DashboardOrderRecord {
   createdAt: string;
   status: OrderStatus | null;
-  finishedAt: string | null;
   pickupAt: number | null;
 }
 
@@ -176,9 +186,15 @@ function isOrderCreated(value: number | string) {
   return normalized === "0" || normalized === "ORDERCREATED";
 }
 
-function isOrderFinished(value: number | string) {
-  const normalized = String(value).trim().toUpperCase();
-  return normalized === "2" || normalized === "ORDERFINISHED";
+function getCreatedAtFromOrderId(orderId: string) {
+  const normalized = orderId.replaceAll("-", "");
+  if (!/^[\da-f]{32}$/i.test(normalized) || normalized[12] !== "7") {
+    return null;
+  }
+
+  const timestamp = Number.parseInt(normalized.slice(0, 12), 16);
+  const date = new Date(timestamp);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
 function calendarDayNumber(date: Date) {
@@ -210,15 +226,15 @@ function getPreviousDateRange(range: DateRange | null): DateRange | null {
 
 interface PeriodSummary {
   completed: number;
+  pending: number;
   total: number;
-  productivity: number;
 }
 
 function summarizePeriod(
   records: DashboardOrderRecord[],
   range: DateRange | null,
 ): PeriodSummary {
-  if (!range) return { completed: 0, total: 0, productivity: 0 };
+  if (!range) return { completed: 0, pending: 0, total: 0 };
 
   const createdOrders = records.filter((record) =>
     isInRange(record.createdAt, range),
@@ -226,28 +242,91 @@ function summarizePeriod(
   const completed = createdOrders.filter(
     (record) => record.status === "concluido",
   ).length;
-  const completedInRange = records.filter(
-    (record) =>
-      record.status === "concluido" &&
-      record.finishedAt &&
-      isInRange(record.finishedAt, range),
-  );
-  const completedOnTime = completedInRange.filter(
-    (record) => record.pickupAt !== null && Date.parse(record.finishedAt!) <= record.pickupAt,
-  ).length;
 
   return {
     completed,
+    pending: createdOrders.filter(
+      (record) =>
+        record.status !== null &&
+        record.status !== "concluido" &&
+        record.status !== "cancelado",
+    ).length,
     total: createdOrders.length,
-    productivity: completedInRange.length
-      ? (completedOnTime / completedInRange.length) * 100
-      : 0,
   };
 }
 
-function percentageChange(current: number, previous: number) {
-  if (previous === 0) return current === 0 ? 0 : 100;
+function percentageChange(current: number, previous: number): number | null {
+  if (previous === 0) return null;
   return Math.round(((current - previous) / Math.abs(previous)) * 100);
+}
+
+function formatShortDate(date: Date) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
+}
+
+function formatComparisonRange(range: DateRange | null) {
+  if (!range) return null;
+
+  const durationInDays =
+    calendarDayNumber(range.end) - calendarDayNumber(range.start) + 1;
+  if (durationInDays > 45) {
+    return `${formatMonthYear(range.start)}–${formatMonthYear(range.end)}`;
+  }
+
+  const day = (date: Date) =>
+    new Intl.DateTimeFormat("pt-BR", { day: "2-digit" }).format(date);
+  const month = (date: Date) =>
+    new Intl.DateTimeFormat("pt-BR", { month: "2-digit" }).format(date);
+  if (
+    range.start.getMonth() === range.end.getMonth() &&
+    range.start.getFullYear() === range.end.getFullYear()
+  ) {
+    return `${day(range.start)}–${day(range.end)}/${month(range.start)}`;
+  }
+  return `${day(range.start)}/${month(range.start)}–${day(range.end)}/${month(range.end)}`;
+}
+
+function formatMonthYear(date: Date) {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    month: "short",
+    year: "2-digit",
+  }).formatToParts(date);
+  const month = parts.find((part) => part.type === "month")?.value;
+  const year = parts.find((part) => part.type === "year")?.value;
+  return `${month?.replace(".", "")}/${year}`;
+}
+
+function formatBucketLabel(start: Date, end: Date, durationInDays: number) {
+  const day = (date: Date) =>
+    new Intl.DateTimeFormat("pt-BR", { day: "2-digit" }).format(date);
+  const month = (date: Date) =>
+    new Intl.DateTimeFormat("pt-BR", { month: "2-digit" }).format(date);
+  if (durationInDays > 90) {
+    if (
+      start.getMonth() === end.getMonth() &&
+      start.getFullYear() === end.getFullYear()
+    ) {
+      return formatMonthYear(start);
+    }
+    return `${day(start)}/${month(start)}–${day(end)}/${month(end)}`;
+  }
+
+  if (calendarDayNumber(start) === calendarDayNumber(end)) {
+    return `${day(start)}/${month(start)}`;
+  }
+
+  if (
+    start.getMonth() === end.getMonth() &&
+    start.getFullYear() === end.getFullYear()
+  ) {
+    return `${day(start)}–${day(end)}/${month(start)}`;
+  }
+
+  return `${day(start)}/${month(start)}–${day(end)}/${month(end)}`;
 }
 
 function AnimatedMetricValue({ value }: { value: number | string }) {
@@ -295,36 +374,82 @@ function createTimeline(
 
   const durationInDays =
     calendarDayNumber(range.end) - calendarDayNumber(range.start) + 1;
-  const bucketCount =
-    period === "last-15-days"
-      ? 5
-      : period === "last-month"
-        ? 6
-        : period === "last-year"
-          ? 12
-          : durationInDays <= 15
-            ? Math.max(1, Math.ceil(durationInDays / 3))
-            : durationInDays <= 45
-              ? 6
-              : Math.min(12, Math.max(6, Math.ceil(durationInDays / 30)));
-  const buckets = Array.from({ length: bucketCount }, (_, index) => {
-    const bucketStartOffset = Math.floor((index * durationInDays) / bucketCount);
-    const bucketStart = new Date(range.start);
-    bucketStart.setDate(bucketStart.getDate() + bucketStartOffset);
-    const label =
-      durationInDays <= 90
-        ? new Intl.DateTimeFormat("pt-BR", {
-            day: "2-digit",
-            month: "2-digit",
-          }).format(bucketStart)
-        : new Intl.DateTimeFormat("pt-BR", {
-            month: "2-digit",
-            year: "2-digit",
-          })
-            .format(bucketStart);
+  const useMonthlyBuckets =
+    period === "last-year" ||
+    (period === "custom" && durationInDays > 90);
+  let buckets: TimelineBucket[];
 
-    return { date: bucketStart, label, pending: 0, completed: 0, total: 0 };
-  });
+  if (useMonthlyBuckets) {
+    buckets = [];
+    const monthCursor = new Date(
+      range.start.getFullYear(),
+      range.start.getMonth(),
+      1,
+      12,
+    );
+    while (calendarDayNumber(monthCursor) <= calendarDayNumber(range.end)) {
+      const monthEnd = new Date(
+        monthCursor.getFullYear(),
+        monthCursor.getMonth() + 1,
+        0,
+        12,
+      );
+      const bucketStart =
+        calendarDayNumber(monthCursor) < calendarDayNumber(range.start)
+          ? range.start
+          : new Date(monthCursor);
+      const bucketEnd =
+        calendarDayNumber(monthEnd) > calendarDayNumber(range.end)
+          ? range.end
+          : monthEnd;
+      buckets.push({
+        start: bucketStart,
+        end: bucketEnd,
+        label: formatMonthYear(monthCursor),
+        pending: 0,
+        completed: 0,
+        total: 0,
+      });
+      monthCursor.setMonth(monthCursor.getMonth() + 1);
+    }
+  } else {
+    const bucketCount =
+      period === "last-7-days"
+        ? 7
+        : period === "last-15-days"
+          ? 5
+          : period === "last-30-days" ||
+              period === "current-month" ||
+              period === "last-month"
+            ? 6
+            : durationInDays <= 15
+              ? Math.max(1, Math.ceil(durationInDays / 3))
+              : durationInDays <= 45
+                ? 6
+                : Math.min(12, Math.max(6, Math.ceil(durationInDays / 30)));
+    buckets = Array.from({ length: bucketCount }, (_, index) => {
+      const bucketStartOffset = Math.floor(
+        (index * durationInDays) / bucketCount,
+      );
+      const bucketEndOffset = Math.max(
+        bucketStartOffset,
+        Math.floor(((index + 1) * durationInDays) / bucketCount) - 1,
+      );
+      const bucketStart = new Date(range.start);
+      bucketStart.setDate(bucketStart.getDate() + bucketStartOffset);
+      const bucketEnd = new Date(range.start);
+      bucketEnd.setDate(bucketEnd.getDate() + bucketEndOffset);
+
+      return {
+        start: bucketStart,
+        end: bucketEnd,
+        label: formatBucketLabel(bucketStart, bucketEnd, durationInDays),
+        pending: 0,
+        completed: 0,
+        total: 0,
+      };
+    });
+  }
 
   const rangeStart = calendarDayNumber(range.start);
   const rangeEnd = calendarDayNumber(range.end);
@@ -336,10 +461,17 @@ function createTimeline(
     if (createdDay < rangeStart || createdDay > rangeEnd) continue;
 
     const offset = createdDay - rangeStart;
-    const bucketIndex = Math.min(
-      bucketCount - 1,
-      Math.floor((offset * bucketCount) / durationInDays),
-    );
+    const bucketIndex = useMonthlyBuckets
+      ? buckets.findIndex(
+          (bucket) =>
+            createdDay >= calendarDayNumber(bucket.start) &&
+            createdDay <= calendarDayNumber(bucket.end),
+        )
+      : Math.min(
+          buckets.length - 1,
+          Math.floor((offset * buckets.length) / durationInDays),
+        );
+    if (bucketIndex < 0) continue;
     const bucket = buckets[bucketIndex];
     bucket.total += 1;
     if (record.status === "concluido") bucket.completed += 1;
@@ -502,6 +634,13 @@ export function ManagerDashboard() {
   const [loadError, setLoadError] = useState("");
   const [period, setPeriod] = useState<PeriodOption>("last-15-days");
   const [periodMenuOpen, setPeriodMenuOpen] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [activeBucketIndex, setActiveBucketIndex] = useState<number | null>(null);
+  const [visibleSeries, setVisibleSeries] = useState({
+    pending: true,
+    completed: true,
+    total: true,
+  });
   const periodMenuRef = useRef<HTMLDivElement>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -518,29 +657,31 @@ export function ManagerDashboard() {
         orders.map((order) => [order.id.toLowerCase(), order] as const),
       );
       const createdEvents = new Map<string, string>();
-      const finishedEvents = new Map<string, string>();
 
       for (const event of historyResponse.data) {
         const orderId = event.orderId.toLowerCase();
         if (isOrderCreated(event.event) && !createdEvents.has(orderId)) {
           createdEvents.set(orderId, event.creationDate);
         }
-        if (isOrderFinished(event.event) && !finishedEvents.has(orderId)) {
-          finishedEvents.set(orderId, event.creationDate);
-        }
       }
 
+      const orderIds = new Set([...createdEvents.keys(), ...ordersById.keys()]);
       setDashboardRecords(
-        [...createdEvents.entries()].map(([orderId, createdAt]) => {
+        [...orderIds].flatMap((orderId) => {
           const order = ordersById.get(orderId);
-          return {
+          const createdAt =
+            createdEvents.get(orderId) ??
+            (order ? getCreatedAtFromOrderId(order.id) : null);
+          if (!createdAt) return [];
+
+          return [{
             createdAt,
             status: order?.status ?? null,
-            finishedAt: finishedEvents.get(orderId) ?? null,
             pickupAt: order?.pickupAt ?? null,
-          };
+          }];
         }),
       );
+      setLastUpdatedAt(new Date());
     } catch (error) {
       setLoadError(
         getErrorMessage(error, "Não foi possível carregar os indicadores do banco."),
@@ -558,43 +699,42 @@ export function ManagerDashboard() {
   const previousSummary = summarizePeriod(dashboardRecords, previousDateRange);
   const summaryCards = [
     {
-      label: summaryMetricLabels[0],
+      key: "completed",
+      label: "Pedidos concluídos",
       value: currentSummary.completed,
+      previousValue: previousSummary.completed,
       icon: CheckCircle2,
       iconClass: "bg-orange text-white",
-                    change: percentageChange(
-        currentSummary.completed,
-        previousSummary.completed,
-      ),
+      href: "/gestor/pedidos?status=completed",
     },
     {
-      label: summaryMetricLabels[1],
+      key: "total",
+      label: "Total de pedidos",
       value: currentSummary.total,
+      previousValue: previousSummary.total,
       icon: PackageCheck,
       iconClass: "bg-neutral-100 text-[#1c1917]",
-                    change: percentageChange(
-        currentSummary.total,
-        previousSummary.total,
-      ),
+      href: "/gestor/pedidos?status=all",
     },
     {
-      label: summaryMetricLabels[2],
-      value: `${Math.round(currentSummary.productivity)}%`,
-      icon: Gauge,
-      iconClass: "bg-neutral-100 text-[#1c1917]",
-                    change: percentageChange(
-        currentSummary.productivity,
-        previousSummary.productivity,
-      ),
+      key: "pending",
+      label: "Pedidos pendentes",
+      value: currentSummary.pending,
+      previousValue: previousSummary.pending,
+      icon: Clock3,
+      iconClass: "bg-orange-soft text-orange",
+      href: "/gestor/pedidos?status=pending",
     },
-  ];
+  ].map((metric) => ({
+    ...metric,
+    change: percentageChange(metric.value, metric.previousValue),
+  }));
+  const visibleMetrics = metrics.filter((metric) => visibleSeries[metric.key]);
   const chartMaximum = Math.max(
     1,
-    ...chartData.flatMap((bucket) => [
-      bucket.pending,
-      bucket.completed,
-      bucket.total,
-    ]),
+    ...chartData.flatMap((bucket) =>
+      visibleMetrics.map((metric) => bucket[metric.key]),
+    ),
   );
   const chartTicks = [
     chartMaximum,
@@ -602,6 +742,48 @@ export function ManagerDashboard() {
     Math.round(chartMaximum / 3),
     0,
   ];
+  const hasOrdersInRange = chartData.some((bucket) => bucket.total > 0);
+  const now = lastUpdatedAt?.getTime() ?? 0;
+  const activeOrders = dashboardRecords.filter(
+    (record) =>
+      record.status !== null &&
+      record.status !== "concluido" &&
+      record.status !== "cancelado",
+  );
+  const overdueCount = activeOrders.filter(
+    (record) => record.pickupAt !== null && record.pickupAt < now,
+  ).length;
+  const dueSoonCount = activeOrders.filter(
+    (record) =>
+      record.pickupAt !== null &&
+      record.pickupAt >= now &&
+      record.pickupAt <= now + 24 * 60 * 60 * 1000,
+  ).length;
+
+  function exportChartCsv() {
+    const escapeCsv = (value: string | number) =>
+      `"${String(value).replaceAll('"', '""')}"`;
+    const rows = [
+      ["Período", ...metrics.map((metric) => metric.shortLabel)],
+      ...chartData.map((bucket) => [
+        `${formatShortDate(bucket.start)} a ${formatShortDate(bucket.end)}`,
+        bucket.pending,
+        bucket.completed,
+        bucket.total,
+      ]),
+    ];
+    const csv = `\uFEFF${rows.map((row) => row.map(escapeCsv).join(";")).join("\r\n")}`;
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "smartpick-dashboard.csv";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -736,6 +918,16 @@ export function ManagerDashboard() {
               >
                 <RotateCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
               </button>
+              <button
+                type="button"
+                onClick={exportChartCsv}
+                disabled={chartData.length === 0}
+                aria-label="Exportar gráfico como CSV"
+                className="flex min-h-9 items-center gap-2 rounded-full border border-[#e8e2d9] bg-white px-3 text-xs font-medium text-neutral-600 hover:bg-orange-soft hover:text-orange disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Exportar CSV</span>
+              </button>
             </div>
 
             {period === "custom" && (
@@ -764,6 +956,15 @@ export function ManagerDashboard() {
                 </div>
               </div>
             )}
+            {lastUpdatedAt && (
+              <p className="text-[11px] text-neutral-500">
+                Atualizado em{" "}
+                {new Intl.DateTimeFormat("pt-BR", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }).format(lastUpdatedAt)}
+              </p>
+            )}
           </div>
         </div>
 
@@ -790,61 +991,112 @@ export function ManagerDashboard() {
 
         <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {summaryCards.map((metric) => {
+            const change = metric.key === "total" ? metric.change : null;
             const TrendIcon =
-              metric.change > 0 ? ArrowUp : metric.change < 0 ? ArrowDown : Minus;
+              change === null
+                ? Minus
+                : change > 0
+                  ? ArrowUp
+                  : change < 0
+                    ? ArrowDown
+                    : Minus;
             const Icon = metric.icon;
-            const changeText = `${metric.change > 0 ? "+" : ""}${metric.change}%`;
+            const changeText =
+              change === null
+                ? "—"
+                : `${change > 0 ? "+" : ""}${change}%`;
             const trendClass =
-              metric.change > 0
-                ? "bg-emerald-50 text-emerald-700"
-                : metric.change < 0
-                  ? "bg-red-50 text-red-700"
-                  : "bg-neutral-100 text-neutral-500";
+              change === null
+                ? "bg-neutral-100 text-neutral-500"
+                : change > 0
+                  ? "bg-emerald-50 text-emerald-700"
+                  : change < 0
+                    ? "bg-red-50 text-red-700"
+                    : "bg-neutral-100 text-neutral-500";
 
             return (
-              <Card
-                key={metric.label}
-                className="min-h-[210px] justify-between gap-5 rounded-[1.5rem] border-0 bg-white px-5 py-5 shadow-sm sm:px-6 sm:py-6"
+              <Link
+                key={metric.key}
+                href={metric.href}
+                aria-label={`Abrir lista: ${metric.label}, ${metric.value} pedidos`}
+                className="rounded-[1.5rem] outline-none focus-visible:ring-2 focus-visible:ring-orange focus-visible:ring-offset-2"
               >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex min-w-0 items-center gap-4">
-                    <span className={`flex size-12 shrink-0 items-center justify-center rounded-full sm:size-14 ${metric.iconClass}`}>
-                      <Icon className="size-6 sm:size-7" aria-hidden="true" />
+                <Card className="h-full min-h-[210px] justify-between gap-5 rounded-[1.5rem] border-0 bg-white px-5 py-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:px-6 sm:py-6">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-center gap-4">
+                      <span className={`flex size-12 shrink-0 items-center justify-center rounded-full sm:size-14 ${metric.iconClass}`}>
+                        <Icon className="size-6 sm:size-7" aria-hidden="true" />
+                      </span>
+                      <h2 className="text-lg font-normal leading-tight text-[#111318] sm:text-xl">
+                        {metric.label}
+                      </h2>
+                    </div>
+                    <span
+                      title={
+                        metric.key === "pending"
+                          ? "Pedidos recebidos que ainda não foram concluídos nem cancelados."
+                          : metric.key === "completed"
+                            ? "Pedidos cuja conclusão foi registrada no período selecionado."
+                            : "Todos os pedidos recebidos no período selecionado, inclusive cancelados."
+                      }
+                      className="shrink-0 text-neutral-400"
+                    >
+                      <CircleAlert className="size-6" aria-hidden="true" />
                     </span>
-                    <h2 className="text-lg font-normal leading-tight text-[#111318] sm:text-xl">
-                      {metric.label}
-                    </h2>
                   </div>
-                  <span
-                    title="Indicador calculado para o período selecionado"
-                    className="shrink-0 text-neutral-400"
-                  >
-                    <CircleAlert className="size-6" aria-hidden="true" />
-                  </span>
-                </div>
-                <p className="ml-1 text-4xl font-light tracking-tight tabular-nums text-[#111318] sm:text-5xl lg:text-6xl">
-                  <AnimatedMetricValue value={metric.value} />
-                </p>
-                <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-3">
-                  <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium tabular-nums ${trendClass}`}>
-                    <TrendIcon className="size-4" aria-hidden="true" />
-                    {changeText}
-                  </span>
-                  <span className="text-sm text-neutral-500">
-                    {getComparisonLabel(period)}:
-                  </span>
-                </div>
-              </Card>
+                  <p className="ml-1 text-4xl font-light tracking-tight tabular-nums text-[#111318] sm:text-5xl lg:text-6xl">
+                    <AnimatedMetricValue value={metric.value} />
+                  </p>
+                  <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-3">
+                    <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium tabular-nums ${trendClass}`}>
+                      <TrendIcon className="size-4" aria-hidden="true" />
+                      {changeText}
+                    </span>
+                    <span className="text-sm text-neutral-500">
+                      {metric.previousValue === 0
+                        ? previousDateRange
+                          ? `Sem pedidos em ${formatComparisonRange(previousDateRange)}`
+                          : "Sem dados no período anterior"
+                        : previousDateRange
+                          ? `vs. ${metric.previousValue} em ${formatComparisonRange(previousDateRange)}`
+                          : `vs. ${metric.previousValue} no período anterior`}
+                    </span>
+                  </div>
+                </Card>
+              </Link>
             );
           })}
         </div>
+
+        {(overdueCount > 0 || dueSoonCount > 0) && (
+          <div className="mb-6 flex flex-wrap gap-3">
+            {overdueCount > 0 && (
+              <Link
+                href="/gestor/pedidos?status=overdue"
+                className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+              >
+                <CircleAlert className="size-4" aria-hidden="true" />
+                {overdueCount} {overdueCount === 1 ? "pedido atrasado" : "pedidos atrasados"}
+              </Link>
+            )}
+            {dueSoonCount > 0 && (
+              <Link
+                href="/gestor/pedidos?status=due-soon"
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+              >
+                <Clock3 className="size-4" aria-hidden="true" />
+                {dueSoonCount} {dueSoonCount === 1 ? "pedido vence em 24 h" : "pedidos vencem em 24 h"}
+              </Link>
+            )}
+          </div>
+        )}
 
         <Card className="gap-0 rounded-[2rem] border-0 bg-white p-4 shadow-sm sm:p-6 md:p-8">
           <div className="mb-7 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-lg font-semibold">Pedidos por situação</h2>
               <p className="mt-1 text-sm text-neutral-500">
-                Comparativo entre pendentes, concluídos e total recebido.
+                Valores agrupados por intervalo. Passe o cursor ou foque uma barra para ver os números exatos.
               </p>
             </div>
           </div>
@@ -855,8 +1107,8 @@ export function ManagerDashboard() {
             </p>
           ) : (
             <div
-              role="img"
-              aria-label="Gráfico de pedidos por data, com pendentes, concluídos e total recebido."
+              role="group"
+              aria-label="Gráfico de pedidos por intervalo, com séries selecionáveis."
               className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-3 sm:gap-5"
             >
               <div className="flex h-72 flex-col justify-between pb-8 text-right text-xs tabular-nums text-neutral-400" aria-hidden="true">
@@ -885,15 +1137,22 @@ export function ManagerDashboard() {
                     }}
                   >
                     {chartData.map((bucket, bucketIndex) => (
-                      <div
-                        key={`${toDateValue(bucket.date)}-${bucketIndex}`}
-                        className="flex h-full min-w-0 items-end justify-center gap-1"
+                      <button
+                        key={`${toDateValue(bucket.start)}-${bucketIndex}`}
+                        type="button"
+                        title={`${formatShortDate(bucket.start)} a ${formatShortDate(bucket.end)} — pendentes: ${bucket.pending}; concluídos: ${bucket.completed}; total: ${bucket.total}`}
+                        aria-label={`${formatShortDate(bucket.start)} a ${formatShortDate(bucket.end)}. Pendentes: ${bucket.pending}. Concluídos: ${bucket.completed}. Total recebido: ${bucket.total}.`}
+                        onMouseEnter={() => setActiveBucketIndex(bucketIndex)}
+                        onMouseLeave={() => setActiveBucketIndex(null)}
+                        onFocus={() => setActiveBucketIndex(bucketIndex)}
+                        onBlur={() => setActiveBucketIndex(null)}
+                        className="group relative flex h-full min-w-0 items-end justify-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-orange"
                       >
-                        {metrics.map((metric, metricIndex) => {
+                        {visibleMetrics.map((metric, metricIndex) => {
                           const value = bucket[metric.key];
 
                           return (
-                            <div
+                            <span
                               key={metric.key}
                               className={`manager-chart-bar w-2 max-w-4 flex-1 rounded-t-md sm:w-3 ${metric.barClass}`}
                               style={{
@@ -904,7 +1163,7 @@ export function ManagerDashboard() {
                             />
                           );
                         })}
-                      </div>
+                      </button>
                     ))}
                   </div>
 
@@ -916,13 +1175,47 @@ export function ManagerDashboard() {
                   >
                     {chartData.map((bucket, index) => (
                       <span
-                        key={`${toDateValue(bucket.date)}-axis-${index}`}
+                        key={`${toDateValue(bucket.start)}-axis-${index}`}
                         className="whitespace-nowrap"
                       >
                         {bucket.label}
                       </span>
                     ))}
                   </div>
+
+                  {activeBucketIndex !== null && chartData[activeBucketIndex] && (
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none absolute top-2 z-10 min-w-40 -translate-x-1/2 rounded-lg border border-[#e8e2d9] bg-white/95 px-3 py-2 text-xs shadow-md"
+                      style={{
+                        left: `${((activeBucketIndex + 0.5) / chartData.length) * 100}%`,
+                      }}
+                    >
+                      <p className="mb-1 font-semibold text-neutral-800">
+                        {formatShortDate(chartData[activeBucketIndex].start)} a{" "}
+                        {formatShortDate(chartData[activeBucketIndex].end)}
+                      </p>
+                      {metrics.map((metric) => (
+                        <p key={metric.key} className="flex justify-between gap-4 text-neutral-600">
+                          <span>{metric.shortLabel}</span>
+                          <span className="font-medium tabular-nums">
+                            {chartData[activeBucketIndex][metric.key]}
+                          </span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {!hasOrdersInRange && (
+                    <p className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm text-neutral-500">
+                      Sem pedidos neste período.
+                    </p>
+                  )}
+                  {visibleMetrics.length === 0 && (
+                    <p className="pointer-events-none absolute inset-x-0 bottom-10 text-center text-xs text-neutral-500">
+                      Ative uma série na legenda para exibir os valores.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -932,15 +1225,36 @@ export function ManagerDashboard() {
             aria-label="Legenda do gráfico"
             className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-[#e8e2d9] pt-4 text-xs text-neutral-600 sm:text-sm"
           >
-            {metrics.map((metric) => (
-              <li key={`${metric.label}-legend`} className="flex items-center gap-2">
-                <span
-                  className={`size-3 rounded-sm ${metric.barClass}`}
-                  aria-hidden="true"
-                />
-                {metric.shortLabel}
-              </li>
-            ))}
+            {metrics.map((metric) => {
+              const isVisible = visibleSeries[metric.key];
+              return (
+                <li key={`${metric.label}-legend`}>
+                  <button
+                    type="button"
+                    aria-pressed={isVisible}
+                    onClick={() =>
+                      setVisibleSeries((current) => ({
+                        ...current,
+                        [metric.key]: !current[metric.key],
+                      }))
+                    }
+                    className={`flex items-center gap-2 rounded-md px-2 py-1 outline-none transition focus-visible:ring-2 focus-visible:ring-orange ${
+                      isVisible
+                        ? "text-neutral-700"
+                        : "text-neutral-400 line-through"
+                    }`}
+                  >
+                    <span
+                      className={`size-3 rounded-sm ${metric.barClass} ${
+                        isVisible ? "" : "opacity-30"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {metric.shortLabel}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </Card>
       </div>

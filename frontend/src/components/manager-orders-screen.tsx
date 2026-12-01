@@ -5,7 +5,6 @@ import {
   ArrowDownWideNarrow,
   CalendarDays,
   Check,
-  Clock3,
   Eye,
   LoaderCircle,
   Package,
@@ -50,6 +49,19 @@ interface OrderTaskForm {
 }
 
 type SortBy = "pickup-asc" | "pickup-desc" | "category" | "recipient";
+type StatusFilter = "all" | "pending" | "completed" | "overdue" | "due-soon";
+
+const statusFilters: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "Todos" },
+  { value: "pending", label: "Pendentes" },
+  { value: "completed", label: "Concluídos" },
+  { value: "overdue", label: "Atrasados" },
+  { value: "due-soon", label: "Vencem em 24 h" },
+];
+
+function getStatusFilter(value?: string): StatusFilter {
+  return statusFilters.find((filter) => filter.value === value)?.value ?? "all";
+}
 
 interface RouteDetailsState {
   order: Order;
@@ -165,7 +177,11 @@ function Modal({
   );
 }
 
-export function ManagerOrdersScreen() {
+export function ManagerOrdersScreen({
+  initialStatusFilter,
+}: {
+  initialStatusFilter?: string;
+}) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<ApiProduct[]>([]);
   const [usersById, setUsersById] = useState<Record<string, string>>({});
@@ -173,6 +189,10 @@ export function ManagerOrdersScreen() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() =>
+    getStatusFilter(initialStatusFilter),
+  );
+  const [loadedAt, setLoadedAt] = useState(0);
   const [sortBy, setSortBy] = useState<SortBy>("pickup-asc");
   const [createOpen, setCreateOpen] = useState(false);
   const [viewOrder, setViewOrder] = useState<Order | null>(null);
@@ -200,6 +220,7 @@ export function ManagerOrdersScreen() {
         api.get<ApiUser[]>("/api/User"),
       ]);
       setOrders(orderData);
+      setLoadedAt(Date.now());
       setProducts(productResponse.data);
       setUsersById(
         Object.fromEntries(usersResponse.data.map((user) => [user.id.toLowerCase(), user.nome])),
@@ -235,7 +256,25 @@ export function ManagerOrdersScreen() {
 
   const visibleOrders = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase("pt-BR");
+    const now = loadedAt;
     return orders
+      .filter((order) => {
+        const isPending =
+          order.status !== "concluido" && order.status !== "cancelado";
+        if (statusFilter === "pending") return isPending;
+        if (statusFilter === "completed") return order.status === "concluido";
+        if (statusFilter === "overdue") {
+          return isPending && order.pickupAt < now;
+        }
+        if (statusFilter === "due-soon") {
+          return (
+            isPending &&
+            order.pickupAt >= now &&
+            order.pickupAt <= now + 24 * 60 * 60 * 1000
+          );
+        }
+        return true;
+      })
       .filter((order) =>
         [order.id, order.category, order.recipient, order.carrier]
           .join(" ")
@@ -254,7 +293,7 @@ export function ManagerOrdersScreen() {
             return first.pickupAt - second.pickupAt;
         }
       });
-  }, [orders, query, sortBy]);
+  }, [loadedAt, orders, query, sortBy, statusFilter]);
 
   function closeCreate() {
     setCreateOpen(false);
@@ -437,8 +476,41 @@ export function ManagerOrdersScreen() {
         </label>
       </div>
 
+      <div
+        role="group"
+        aria-label="Filtrar pedidos por situação"
+        className="mt-4 flex gap-2 overflow-x-auto pb-1"
+      >
+        {statusFilters.map((filter) => (
+          <button
+            key={filter.value}
+            type="button"
+            aria-pressed={statusFilter === filter.value}
+            onClick={() => setStatusFilter(filter.value)}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange ${
+              statusFilter === filter.value
+                ? "border-orange bg-orange-soft text-orange"
+                : "border-[#e8e2d9] bg-white text-neutral-600 hover:bg-[#f7f4ef]"
+            }`}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
+
       <div className="mt-4 flex items-center justify-between text-xs text-neutral-500">
-        <span>{visibleOrders.length} pedidos</span>
+        <span>
+          {visibleOrders.length}{" "}
+          {statusFilter === "pending"
+            ? "pedidos pendentes"
+            : statusFilter === "completed"
+              ? "pedidos concluídos"
+              : statusFilter === "overdue"
+                ? "pedidos atrasados"
+                : statusFilter === "due-soon"
+                  ? "pedidos vencendo em 24 h"
+                  : "pedidos"}
+        </span>
       </div>
 
       {loading ? (
