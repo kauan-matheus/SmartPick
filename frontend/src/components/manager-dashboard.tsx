@@ -274,20 +274,14 @@ function formatComparisonRange(range: DateRange | null) {
   const durationInDays =
     calendarDayNumber(range.end) - calendarDayNumber(range.start) + 1;
   if (durationInDays > 45) {
-    return `${formatMonthYear(range.start)}–${formatMonthYear(range.end)}`;
+    return `${formatMonthYear(range.start)} a ${formatMonthYear(range.end)}`;
   }
 
   const day = (date: Date) =>
     new Intl.DateTimeFormat("pt-BR", { day: "2-digit" }).format(date);
   const month = (date: Date) =>
     new Intl.DateTimeFormat("pt-BR", { month: "2-digit" }).format(date);
-  if (
-    range.start.getMonth() === range.end.getMonth() &&
-    range.start.getFullYear() === range.end.getFullYear()
-  ) {
-    return `${day(range.start)}–${day(range.end)}/${month(range.start)}`;
-  }
-  return `${day(range.start)}/${month(range.start)}–${day(range.end)}/${month(range.end)}`;
+  return `${day(range.start)}/${month(range.start)} a ${day(range.end)}/${month(range.end)}`;
 }
 
 function formatMonthYear(date: Date) {
@@ -1117,7 +1111,7 @@ export function ManagerDashboard() {
                 ))}
               </div>
 
-              <div className="min-w-0 overflow-x-auto">
+              <div className="min-w-0 overflow-x-auto pb-8">
                 <div
                   className="relative h-72"
                   style={{
