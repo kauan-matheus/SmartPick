@@ -78,6 +78,5 @@ namespace WarehouseManagementService.Infra.Data.Data.Seeders
                 await unit.RollbackTransaction();
             }
         }
-        
     }
 }

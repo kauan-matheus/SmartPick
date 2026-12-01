@@ -57,7 +57,7 @@ namespace PathFinderService.Grpc.Services
             {
                 for (int x = 0; x < width; x++)
                 {
-                    map[y, x] = request.Map.Cells[y * width + x] == 1 ? "#" : ".";
+                    map[x, y] = request.Map.Cells[y * width + x] == 1 ? "#" : ".";
                 }
             }
 
